@@ -1,0 +1,37 @@
+from sqlalchemy.orm import Session
+from argon2 import PasswordHasher
+from ..models.usuario import Usuario
+from ..schemas.usuario_schemas import RegistroUsuario
+
+
+class DatosUsuarioInvalidosError(Exception):
+    pass
+
+
+class UsuarioExistenteError(Exception):
+    pass
+
+
+def crear_usuario(datos_usuario: RegistroUsuario, db: Session) -> Usuario:
+
+    if not datos_usuario.nombre or not datos_usuario.contrasena or not datos_usuario.email:
+        raise DatosUsuarioInvalidosError
+
+    usuario_existente = db.query(Usuario).filter(Usuario.email == datos_usuario.email).first()
+    
+    if usuario_existente:
+        raise UsuarioExistenteError
+
+    ph = PasswordHasher()
+
+    nuevo_usuario = Usuario(
+        nombre=datos_usuario.nombre,
+        email=datos_usuario.email,
+        hash_contrasena=ph.hash(datos_usuario.contrasena),
+    )
+
+    db.add(nuevo_usuario)
+    db.commit()
+    db.refresh(nuevo_usuario)
+
+    return nuevo_usuario
