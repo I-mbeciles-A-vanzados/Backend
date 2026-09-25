@@ -1,0 +1,22 @@
+PYTHON := venv/bin/python
+PIP := venv/bin/pip
+APP := Src.app:app
+
+.PHONY: install run test compile clean
+
+install:
+	python3 -m venv venv
+	$(PIP) install -r requirements.txt
+
+run:
+	ENVIRONMENT=development $(PYTHON) -m uvicorn $(APP) --host 0.0.0.0 --port 8000 --reload
+
+test:
+	ENVIRONMENT=test $(PYTHON) -m pytest
+
+compile:
+	$(PYTHON) -m compileall Src
+
+clean:
+	find Src -type d -name __pycache__ -prune -exec rm -rf {} +
+	find Src -type f -name '*.pyc' -delete
