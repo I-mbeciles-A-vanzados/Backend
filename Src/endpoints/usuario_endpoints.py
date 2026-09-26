@@ -12,7 +12,7 @@ from ..services.usuario_services import (
 router = APIRouter()
 
 
-@router.post('/usuario/registrarse', status_code=201)
+@router.post('/usuario/registrar', status_code=201)
 def registrar(usuario: RegistroUsuario, db: Session = Depends(get_db)):
     try:
         nuevo_usuario = crear_usuario(usuario, db)
