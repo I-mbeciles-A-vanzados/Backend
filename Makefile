@@ -18,5 +18,7 @@ compile:
 	$(PYTHON) -m compileall Src
 
 clean:
-	find Src -type d -name __pycache__ -prune -exec rm -rf {} +
+	find -type d -name __pycache__ -prune -exec rm -rf {} +
 	find Src -type f -name '*.pyc' -delete
+	find -type f -name '*.sqlite' -delete
+	find -type f -name '.coverage' -delete

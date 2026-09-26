@@ -54,7 +54,7 @@ El entorno `test` solo se aplica al proceso de pytest y no modifica la terminal 
 
 ```bash
 make compile  # Comprueba la compilacion de los archivos Python
-make clean    # Elimina caches y archivos .pyc
+make clean    # Elimina caches, archivos .pyc y las bd .sqlite
 ```
 
 ## Estructura principal

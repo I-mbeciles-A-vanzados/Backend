@@ -1,0 +1,65 @@
+import pytest
+from unittest.mock import MagicMock, patch
+from fastapi import HTTPException
+from types import SimpleNamespace
+
+from Src.endpoints.usuario_endpoints import registrar
+from Src.services.usuario_services import (
+    DatosUsuarioInvalidosError,
+    UsuarioExistenteError,
+)
+
+from Src.schemas.usuario_schemas import RegistroUsuario
+
+
+@pytest.fixture
+def usuario_registro():
+    return RegistroUsuario(
+        nombre="Martina Correa",
+        contrasena="contrasenia",
+        email="marticrack@email.com",
+    )
+
+def test_registrar_devuelve_id_y_nombre_del_usuario_creado(usuario_registro):
+    datos = usuario_registro
+    db = MagicMock()
+    usuario_creado = SimpleNamespace(id=1, nombre=datos.nombre)
+
+    with patch(
+        "Src.endpoints.usuario_endpoints.crear_usuario",
+        return_value=usuario_creado,
+    ) as crear_usuario_mock:
+        respuesta = registrar(datos, db)
+
+    crear_usuario_mock.assert_called_once_with(datos, db)
+
+    assert respuesta == {"id": 1, "nombre": "Martina Correa"}
+
+
+def test_registrar_devuelve_400_si_los_datos_son_invalidos(usuario_registro):
+    datos = usuario_registro
+
+    with patch(
+        "Src.endpoints.usuario_endpoints.crear_usuario",
+        side_effect=DatosUsuarioInvalidosError,
+    ):
+        with pytest.raises(HTTPException) as error:
+            registrar(datos, MagicMock())
+
+    assert error.value.status_code == 400
+    assert error.value.detail == "Datos invalidos"
+
+
+def test_registrar_devuelve_409_si_el_email_ya_existe(usuario_registro):
+    datos = usuario_registro
+
+    with patch(
+        "Src.endpoints.usuario_endpoints.crear_usuario",
+        side_effect=UsuarioExistenteError,
+    ):
+        with pytest.raises(HTTPException) as error:
+            registrar(datos, MagicMock())
+
+    assert error.value.status_code == 409
+    assert error.value.detail == "El mail ingresado ya existe en el sistema"
+
