@@ -88,3 +88,17 @@ def test_login_devuelve_200_y_usuario(usuario_login):
         "nombre": "Ana",
         "email": "ana@test.com",
     }
+
+def test_login_devuelve_400_si_las_credenciales_son_invalidas(usuario_login):
+    db = MagicMock()
+
+    with patch(
+        "Src.endpoints.usuario_endpoints.login_usuario",
+        side_effect=CredencialesInvalidasError,
+    ):
+        with pytest.raises(HTTPException) as error:
+            login(usuario_login, db)
+
+    assert error.value.status_code == 400
+    assert error.value.detail == "Email o contraseña incorrecta."
+
