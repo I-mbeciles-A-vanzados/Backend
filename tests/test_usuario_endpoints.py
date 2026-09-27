@@ -7,7 +7,7 @@ from Src.endpoints.usuario_endpoints import registrar, login
 from Src.services.usuario_services import (
     DatosUsuarioInvalidosError,
     UsuarioExistenteError,
-    CredencialesInvalidasError
+    CredencialesInvalidasError,
 )
 
 from Src.schemas.usuario_schemas import RegistroUsuario, LoginUsuario
@@ -64,6 +64,7 @@ def test_registrar_devuelve_409_si_el_email_ya_existe(usuario_registro):
     assert error.value.status_code == 409
     assert error.value.detail == "El mail ingresado ya existe en el sistema"
 
+@pytest.fixture
 def usuario_login():
     return LoginUsuario(
         email="ana@test.com",
