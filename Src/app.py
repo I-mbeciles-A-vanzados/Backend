@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 from .config.bd import Base,engine
+from .config.seed import crear_usuario_sistema
 from .models.usuario import Usuario
 from .endpoints import usuario_endpoints
 
@@ -7,6 +8,7 @@ app = FastAPI()
 app.include_router(usuario_endpoints.router)
 
 Base.metadata.create_all(bind=engine)
+crear_usuario_sistema()
 
 @app.get("/health")
 def health_check():
