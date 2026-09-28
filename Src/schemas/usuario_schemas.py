@@ -6,9 +6,9 @@ class RegistroUsuario(BaseModel):
     email: str
 
 class LoginUsuario(BaseModel):
-    mail: str | None = None
+    email: str | None = None
     contrasena: str
 
     @property
     def email_normalizado(self) -> str:
-        return (self.mail or "").strip().lower()
+        return (self.email or "").strip().lower()
