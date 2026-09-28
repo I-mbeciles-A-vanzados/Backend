@@ -1,11 +1,15 @@
 import pytest
 from unittest.mock import MagicMock, patch
+from argon2 import PasswordHasher
 
-from Src.schemas.usuario_schemas import RegistroUsuario
+from Src.models.usuario import Usuario
+from Src.schemas.usuario_schemas import RegistroUsuario, LoginUsuario
 from Src.services.usuario_services import (
     DatosUsuarioInvalidosError,
     UsuarioExistenteError,
     crear_usuario,
+    CredencialesInvalidasError,
+    login_usuario,
 )
 
 
@@ -58,3 +62,42 @@ def test_crear_usuario_lanza_error_si_el_usuario_ya_existe(usuario_registro):
     db.add.assert_not_called()
     db.commit.assert_not_called()
     db.refresh.assert_not_called()
+
+def test_login_usuario_devuelve_usuario_si_la_contrasena_es_correcta():
+    db = MagicMock()
+    password = "123456"
+    hash_ok = PasswordHasher().hash(password)
+
+    usuario = Usuario(
+        id=1,
+        nombre="Ana",
+        email="ana@test.com",
+        hash_contrasena=hash_ok,
+    )
+
+    db.query.return_value.filter.return_value.first.return_value = usuario
+
+    datos_login = LoginUsuario(email="ana@test.com", contrasena=password)
+
+    resultado = login_usuario(datos_login, db)
+
+    assert resultado.email == "ana@test.com"
+    assert resultado.nombre == "Ana"
+
+
+def test_login_usuario_lanza_error_si_la_contrasena_no_coincide():
+    db = MagicMock()
+
+    usuario = Usuario(
+        id=1,
+        nombre="Ana",
+        email="ana@test.com",
+        hash_contrasena=PasswordHasher().hash("123456"),
+    )
+
+    db.query.return_value.filter.return_value.first.return_value = usuario
+
+    datos_login = LoginUsuario(email="ana@test.com", contrasena="otra")
+
+    with pytest.raises(CredencialesInvalidasError):
+        login_usuario(datos_login, db)

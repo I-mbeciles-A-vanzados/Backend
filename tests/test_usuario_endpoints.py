@@ -3,13 +3,14 @@ from unittest.mock import MagicMock, patch
 from fastapi import HTTPException
 from types import SimpleNamespace
 
-from Src.endpoints.usuario_endpoints import registrar
+from Src.endpoints.usuario_endpoints import registrar, login
 from Src.services.usuario_services import (
     DatosUsuarioInvalidosError,
     UsuarioExistenteError,
+    CredencialesInvalidasError,
 )
 
-from Src.schemas.usuario_schemas import RegistroUsuario
+from Src.schemas.usuario_schemas import RegistroUsuario, LoginUsuario
 
 
 @pytest.fixture
@@ -62,4 +63,46 @@ def test_registrar_devuelve_409_si_el_email_ya_existe(usuario_registro):
 
     assert error.value.status_code == 409
     assert error.value.detail == "El mail ingresado ya existe en el sistema"
+
+@pytest.fixture
+def usuario_login():
+    return LoginUsuario(
+        email="ana@test.com",
+        contrasena="123456",
+    )
+
+def test_login_devuelve_200_con_token(usuario_login):
+    db = MagicMock()
+    usuario_logueado = MagicMock()
+    usuario_logueado.id = 1
+    usuario_logueado.nombre = "Ana"
+    usuario_logueado.email = "ana@test.com"
+
+    with patch(
+        "Src.endpoints.usuario_endpoints.login_usuario",
+        return_value=usuario_logueado,
+    ), patch(
+        "Src.endpoints.usuario_endpoints.crear_token_de_acceso",
+        return_value="token_mockeado",
+    ) as crear_token_mock:
+        respuesta = login(usuario_login, db)
+
+    crear_token_mock.assert_called_once_with(1, "ana@test.com")
+
+    assert respuesta == {
+        "token": "token_mockeado"
+    }
+
+def test_login_devuelve_400_si_las_credenciales_son_invalidas(usuario_login):
+    db = MagicMock()
+
+    with patch(
+        "Src.endpoints.usuario_endpoints.login_usuario",
+        side_effect=CredencialesInvalidasError,
+    ):
+        with pytest.raises(HTTPException) as error:
+            login(usuario_login, db)
+
+    assert error.value.status_code == 400
+    assert error.value.detail == "Email o contraseña incorrecta."
 

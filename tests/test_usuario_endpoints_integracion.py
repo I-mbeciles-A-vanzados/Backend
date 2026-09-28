@@ -81,3 +81,45 @@ def test_registrarse_devuelve_409_si_el_email_ya_existe(cliente):
     assert segunda_respuesta.json() == {
         "detail": "El mail ingresado ya existe en el sistema"
     }
+
+def test_login_devuelve_200_y_token_si_las_credenciales_son_validas(cliente):
+    datos = {
+        "nombre": "Ana",
+        "contrasena": "123456",
+        "email": "ana@test.com",
+    }
+
+    registro = cliente.post("/usuario/registrar", json=datos)
+    assert registro.status_code == 201
+
+    login = cliente.post(
+        "/usuario/iniciar-sesion",
+        json={
+            "email": "ana@test.com",
+            "contrasena": "123456",
+        },
+    )
+
+    assert login.status_code == 200
+    assert "token" in login.json()
+    assert isinstance(login.json()["token"], str)
+
+def test_login_devuelve_400_si_la_contrasena_es_incorrecta(cliente):
+    datos = {
+        "nombre": "Ana",
+        "contrasena": "123456",
+        "email": "ana@test.com",
+    }
+
+    cliente.post("/usuario/registrar", json=datos)
+
+    respuesta = cliente.post(
+        "/usuario/iniciar-sesion",
+        json={
+            "email": "ana@test.com",
+            "contrasena": "equivocada",
+        },
+    )
+
+    assert respuesta.status_code == 400
+    assert respuesta.json() == {"detail": "Email o contraseña incorrecta."}
