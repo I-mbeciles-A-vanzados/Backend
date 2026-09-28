@@ -8,9 +8,9 @@ from ..services.usuario_services import (
     UsuarioExistenteError,
     CredencialesInvalidasError,
     crear_usuario,
-    login_usuario,
-    crear_token_de_acceso,
+    login_usuario
 )
+from ..config.security import crear_token_de_acceso
 
 router = APIRouter()
 
