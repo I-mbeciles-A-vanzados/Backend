@@ -29,7 +29,7 @@ def registrar(usuario: RegistroUsuario, db: Session = Depends(get_db)):
         'nombre': nuevo_usuario.nombre
     }
 
-@router.post('/usuario/login', status_code=200)
+@router.post('/usuario/iniciar-sesion', status_code=200)
 def login(usuario: LoginUsuario, db: Session = Depends(get_db)):
     try:
         usuario_logueado = login_usuario(usuario, db)
