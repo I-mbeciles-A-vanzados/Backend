@@ -9,6 +9,7 @@ from ..services.usuario_services import (
     CredencialesInvalidasError,
     crear_usuario,
     login_usuario,
+    crear_token_de_acceso,
 )
 
 router = APIRouter()
@@ -35,8 +36,8 @@ def login(usuario: LoginUsuario, db: Session = Depends(get_db)):
     except CredencialesInvalidasError:
         raise HTTPException(status_code=400, detail='Email o contraseña incorrecta.')
 
+    token = crear_token_de_acceso(usuario_logueado.id, usuario_logueado.email)
+
     return {
-        'id': usuario_logueado.id,
-        'nombre': usuario_logueado.nombre,
-        'email': usuario_logueado.email
+        "token": token
     }
