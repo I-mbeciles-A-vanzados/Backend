@@ -1,8 +1,14 @@
-from sqlalchemy.orm import Session
-from argon2 import PasswordHasher
+# ----- Imports del proyecto
 from ..models.usuario import Usuario
 from ..schemas.usuario_schemas import RegistroUsuario, LoginUsuario
+
+# ------- Imports de librerias externas
+# ----> Imports para generar y verificar hashes 
+from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
+
+# -----> Imports para base de datos
+from sqlalchemy.orm import Session
 
 
 class DatosUsuarioInvalidosError(Exception):
@@ -15,7 +21,6 @@ class UsuarioExistenteError(Exception):
 
 class CredencialesInvalidasError(Exception):
     pass
-
 
 def crear_usuario(datos_usuario: RegistroUsuario, db: Session) -> Usuario:
 
@@ -43,10 +48,12 @@ def crear_usuario(datos_usuario: RegistroUsuario, db: Session) -> Usuario:
 
 
 def login_usuario(datos_login: LoginUsuario, db: Session) -> Usuario:
-    if not datos_login.email or not datos_login.contrasena:
+    email = datos_login.email_normalizado
+
+    if not email or not datos_login.contrasena:
         raise CredencialesInvalidasError
 
-    usuario = db.query(Usuario).filter(Usuario.email == datos_login.email).first()
+    usuario = db.query(Usuario).filter(Usuario.email == email).first()
 
     if not usuario:
         raise CredencialesInvalidasError
