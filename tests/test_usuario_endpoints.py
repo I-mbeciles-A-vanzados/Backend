@@ -71,7 +71,7 @@ def usuario_login():
         contrasena="123456",
     )
 
-def test_login_devuelve_200_y_usuario(usuario_login):
+def test_login_devuelve_200_con_token(usuario_login):
     db = MagicMock()
     usuario_logueado = MagicMock()
     usuario_logueado.id = 1
@@ -81,13 +81,16 @@ def test_login_devuelve_200_y_usuario(usuario_login):
     with patch(
         "Src.endpoints.usuario_endpoints.login_usuario",
         return_value=usuario_logueado,
-    ):
+    ), patch(
+        "Src.endpoints.usuario_endpoints.crear_token_de_acceso",
+        return_value="token_mockeado",
+    ) as crear_token_mock:
         respuesta = login(usuario_login, db)
 
+    crear_token_mock.assert_called_once_with(1, "ana@test.com")
+
     assert respuesta == {
-        "id": 1,
-        "nombre": "Ana",
-        "email": "ana@test.com",
+        "token": "token_mockeado"
     }
 
 def test_login_devuelve_400_si_las_credenciales_son_invalidas(usuario_login):
