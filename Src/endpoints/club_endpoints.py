@@ -9,12 +9,12 @@ from ..services.club_services import (
     crear_club
 )
 
-from ..config.security import obtener_usuario_actual
+from ..config.security import obtener_id_usuario_actual
 
 router = APIRouter()
 
 @router.post('/club', status_code=201)
-def crear_club(club: CrearClub, usuario: int = Depends(obtener_usuario_actual), db: Session = Depends(get_db)):
+def crear_club_endpoint(club: CrearClub, usuario: int = Depends(obtener_id_usuario_actual), db: Session = Depends(get_db)):
     try:
         nuevo_club = crear_club(club, usuario, db)
     except DatosUsuarioInvalidosError:

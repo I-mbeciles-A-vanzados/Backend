@@ -1,0 +1,68 @@
+import pytest
+from unittest.mock import MagicMock, patch
+
+from Src.schemas.club_schemas import CrearClub
+from Src.services.club_services import (
+    DatosUsuarioInvalidosError,
+    ClubExistenteError,
+    crear_club
+    )
+
+@pytest.fixture
+def club_datos():
+    return CrearClub(
+        nombre_club="cabj",
+        avatar="cabj.png",
+    )
+
+def test_crear_club_guarda_club_correctamente(club_datos):
+    db = MagicMock()
+   
+    db.query.return_value.filter.return_value.first.return_value = None
+   
+    club = crear_club(club_datos, 10, db)
+
+    assert club.nombre_club == club_datos.nombre_club
+    assert club.avatar == club_datos.avatar
+    assert club.id_usuario == 10
+
+    db.add.assert_called_once_with(club)
+    db.commit.assert_called_once_with()
+    db.refresh.assert_called_once_with(club)
+
+
+def test_crear_club_devuelve_409_si_el_club_ya_existe(
+    club_datos
+):
+    db = MagicMock()
+
+    club_existente = MagicMock()
+
+    db.query.return_value.filter.return_value.first.return_value = (
+        club_existente
+    )
+
+    with pytest.raises(ClubExistenteError):
+        crear_club(
+            club_datos,
+            10,
+            db,
+        )
+
+    db.add.assert_not_called()
+    db.commit.assert_not_called()
+    db.refresh.assert_not_called()
+
+
+def test_crear_club_lanza_error_si_los_datos_son_invalidos():
+    datos = CrearClub(
+        nombre_club="",
+        avatar="cabj.png",
+    )
+
+    db = MagicMock()
+
+    with pytest.raises(DatosUsuarioInvalidosError):
+        crear_club(datos, 10, db)
+
+    db.query.assert_not_called()
