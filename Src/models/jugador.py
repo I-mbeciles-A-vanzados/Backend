@@ -13,7 +13,7 @@ class Jugador(Base):
     agility: Column(Integer, nullable = False)
     control: Column(Integer, nullable = False)
     speed: Column(Integer, nullable = False)
-    strengt: Column(Integer, nullable = False)
+    strength: Column(Integer, nullable = False)
     id_club = Column(Integer, ForeignKey("clubes.id"), nullable = False)
 
     club = relationship("Club", back_populates="jugadores")
