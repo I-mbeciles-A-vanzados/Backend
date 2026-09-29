@@ -2,9 +2,11 @@ from fastapi import FastAPI
 from .config.bd import Base,engine
 from .models.usuario import Usuario
 from .endpoints import usuario_endpoints
+from .endpoints import club_endpoints
 
 app = FastAPI()
 app.include_router(usuario_endpoints.router)
+app.include_router(club_endpoints.router)
 
 Base.metadata.create_all(bind=engine)
 
