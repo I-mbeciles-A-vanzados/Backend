@@ -7,7 +7,8 @@ class Jugador(Base):
     __tablename__ = "jugadores"
 
     id: Column(Integer, primary_key = True)
-    nombre_jugador: Column(String, nullable = False) 
+    nombre_jugador: Column(String, nullable = False)
+    dorsal: Column(Integer, nullable = False)
     power: Column(Integer, nullable = False)
     agility: Column(Integer, nullable = False)
     control: Column(Integer, nullable = False)
