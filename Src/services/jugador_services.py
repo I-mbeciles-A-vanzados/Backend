@@ -1,0 +1,75 @@
+from sqlalchemy.orm import Session
+from ..models.jugador import Jugador
+from ..schemas.jugador_schemas import CreacionJugador
+
+
+class DatosJugadorInvalidosError(Exception):
+    pass
+
+class PacssPuntosNegativos(Exception):
+    pass
+
+class PacssSuperanLimiteError(Exception):
+    pass
+
+
+def check_datos (jugador: CreacionJugador) -> bool:
+
+    return (not jugador.nombre_jugador
+            or not jugador.nombre_jugador.strip()
+            or jugador.dorsal is None
+            or jugador.power is None
+            or jugador.agility is None
+            or jugador.control is None
+            or jugador.speed is None
+            or jugador.strength is None)
+
+def check_pacss_negativos (jugador: CreacionJugador) -> bool:
+
+    return (jugador.power < 0 or
+            jugador.agility < 0 or 
+            jugador.control < 0 or 
+            jugador.speed < 0 or
+            jugador.strength < 0)
+
+def check_pacss_limite (jugador: CreacionJugador)-> bool:
+    return ((jugador.power +
+            jugador.agility +
+            jugador.control +
+            jugador.speed +
+            jugador.strength) > 300)
+
+
+def crear_jugador (datos_jugador: CreacionJugador, db: Session) -> Jugador:
+
+    dataerror = check_datos(datos_jugador)
+    
+    if dataerror:
+        raise DatosJugadorInvalidosError
+
+    datanegative = check_pacss_negativos(datos_jugador)
+
+    if datanegative:
+        raise PacssPuntosNegativos
+
+    datalimit = check_pacss_limite(datos_jugador)
+
+    if datalimit:
+        raise PacssSuperanLimiteError
+
+    nuevo_jugador = Jugador(
+        nombre_jugador= datos_jugador.nombre_jugador,
+        dorsal = datos_jugador.dorsal,
+        power = datos_jugador.power,
+        agility = datos_jugador.agility,
+        control = datos_jugador.control,
+        speed = datos_jugador.speed,
+        strength = datos_jugador.strength,
+        id_club = \completar, verificar como se recibe el id del club
+    )
+
+    db.add(nuevo_jugador)
+    db.commit()
+    db.refresh(nuevo_jugador)
+
+    return nuevo_jugador
