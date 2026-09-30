@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 
 from Src.app import app
 from Src.config.bd import SessionLocal
+from Src.config.security import crear_token_de_acceso
 from Src.models.club import Club
 from Src.models.jugador import Jugador
 
@@ -30,7 +31,8 @@ def limpiar_datos():
 
 @pytest.fixture
 def cliente():
-    return TestClient(app)
+    token = crear_token_de_acceso(1, "usuario@test.com")
+    return TestClient(app,headers={"Authorization": f"Bearer {token}"})
 
 
 @pytest.fixture
@@ -80,6 +82,17 @@ def test_crear_jugador_persiste_el_jugador_y_devuelve_201(cliente, club):
         assert jugador.id_club == club.id
     finally:
         db.close()
+
+
+def test_crear_jugador_devuelve_403_si_el_club_no_pertenece_al_usuario(cliente, club):
+    cliente.headers["Authorization"] = (
+        f"Bearer {crear_token_de_acceso(2, 'otro-usuario@test.com')}"
+    )
+
+    respuesta = cliente.post(f"/club/{club.id}/jugadores", json=datos_jugador())
+
+    assert respuesta.status_code == 403
+    assert respuesta.json() == {"detail": "No tienes acceso a este club"}
 
 
 def test_crear_jugador_devuelve_400_si_el_nombre_esta_vacio(cliente, club):

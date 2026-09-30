@@ -43,7 +43,7 @@ def test_crear_jugador_devuelve_datos_del_jugador_creado(jugador_datos):
         "Src.endpoints.jugador_endpoints.crear_jugador",
         return_value=jugador_creado,
     ) as crear_jugador_mock:
-        respuesta = crear_jugador_endpoint(10, jugador_datos, db)
+        respuesta = crear_jugador_endpoint(10, jugador_datos, db, 1)
 
     crear_jugador_mock.assert_called_once_with(jugador_datos, 10, db)
     assert respuesta == jugador_creado
@@ -57,7 +57,7 @@ def test_crear_jugador_devuelve_400_si_los_datos_son_invalidos(
         side_effect=DatosJugadorInvalidosError,
     ):
         with pytest.raises(HTTPException) as error:
-            crear_jugador_endpoint(10, jugador_datos, MagicMock())
+            crear_jugador_endpoint(10, jugador_datos, MagicMock(), 1)
 
     assert error.value.status_code == 400
     assert error.value.detail == "datos invalidos"
@@ -69,7 +69,7 @@ def test_crear_jugador_devuelve_422_si_hay_skills_negativas(jugador_datos):
         side_effect=PacssPuntosNegativos,
     ):
         with pytest.raises(HTTPException) as error:
-            crear_jugador_endpoint(10, jugador_datos, MagicMock())
+            crear_jugador_endpoint(10, jugador_datos, MagicMock(), 1)
 
     assert error.value.status_code == 422
     assert error.value.detail == "skills negativas"
@@ -81,7 +81,7 @@ def test_crear_jugador_devuelve_422_si_supera_limite(jugador_datos):
         side_effect=PacssSuperanLimiteError,
     ):
         with pytest.raises(HTTPException) as error:
-            crear_jugador_endpoint(10, jugador_datos, MagicMock())
+            crear_jugador_endpoint(10, jugador_datos, MagicMock(), 1)
 
     assert error.value.status_code == 422
     assert error.value.detail == (
