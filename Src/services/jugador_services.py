@@ -26,11 +26,13 @@ def check_datos (jugador: CreacionJugador) -> bool:
 
 def check_pacss_negativos (jugador: CreacionJugador) -> bool:
 
-    return (jugador.power < 0 or
-            jugador.agility < 0 or 
-            jugador.control < 0 or 
-            jugador.speed < 0 or
-            jugador.strength < 0)
+    pacss = (jugador.power,
+        jugador.agility,
+        jugador.control,
+        jugador.speed,
+        jugador.strength)
+
+    return (any(pac < 0 for pac in pacss))
 
 def check_pacss_limite (jugador: CreacionJugador)-> bool:
     pacss = (jugador.power,
@@ -39,7 +41,7 @@ def check_pacss_limite (jugador: CreacionJugador)-> bool:
         jugador.speed,
         jugador.strength)
 
-    return (any(pac > 100 for pac in pacss)
+    return (any(pac < 20 or pac > 100 for pac in pacss)
         or (sum(pacss) > 300))
 
 
