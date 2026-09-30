@@ -20,7 +20,7 @@ def crear_jugador_endpoint(club_id: int, jugador: CreacionJugador, db: Session =
     except DatosJugadorInvalidosError:
         raise HTTPException(status_code=400,detail='datos invalidos')
     except PacssSuperanLimiteError:
-        raise HTTPException(status_code=422, detail='suma de puntaje mayor a 300')
+        raise HTTPException(status_code=422, detail='Suma de Atributos > 300 o Atributo > 100')
     except PacssPuntosNegativos:
         raise HTTPException(status_code=422, detail='skills negativas')
     

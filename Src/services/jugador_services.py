@@ -33,11 +33,14 @@ def check_pacss_negativos (jugador: CreacionJugador) -> bool:
             jugador.strength < 0)
 
 def check_pacss_limite (jugador: CreacionJugador)-> bool:
-    return ((jugador.power +
-            jugador.agility +
-            jugador.control +
-            jugador.speed +
-            jugador.strength) > 300)
+    pacss = (jugador.power,
+        jugador.agility,
+        jugador.control,
+        jugador.speed,
+        jugador.strength)
+
+    return (any(pac > 100 for pac in pacss)
+        or (sum(pacss) > 300))
 
 
 def crear_jugador (datos_jugador: CreacionJugador, club_id: int, db: Session) -> Jugador:
