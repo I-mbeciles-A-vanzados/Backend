@@ -1,6 +1,6 @@
-from pydantic import Basemodel
+from pydantic import BaseModel
 
-class CreacionJugador (Basemodel):
+class CreacionJugador (BaseModel):
     nombre_jugador: str
     dorsal: int
     power: int
