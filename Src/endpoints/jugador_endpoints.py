@@ -1,6 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from ..config.bd import get_db
+from ..config.security import obtener_id_usuario_actual
+from ..models.club import Club
 from ..schemas.jugador_schemas import CreacionJugador
 
 from ..services.jugador_services import (
@@ -16,7 +18,16 @@ from ..services.jugador_services import (
 router = APIRouter()
 
 @router.post('/club/{club_id}/jugadores', status_code=201)
-def crear_jugador_endpoint(club_id: int, jugador: CreacionJugador, db: Session = Depends(get_db)):
+def crear_jugador_endpoint( club_id: int, jugador: CreacionJugador, db: Session = Depends(get_db), usuario: int = Depends(obtener_id_usuario_actual)):
+
+    club = db.query(Club).filter(
+        Club.id == club_id,
+        Club.id_usuario == usuario,
+    ).first()
+    
+    if club is None:
+        raise HTTPException(status_code=403, detail='No tienes acceso a este club')
+
     try:
         nuevo_jugador = crear_jugador(jugador, club_id, db)
     except DatosJugadorInvalidosError:
