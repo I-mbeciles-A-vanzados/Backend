@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from .config.bd import Base,engine
 from .models.usuario import Usuario
+from .models.comportamiento import Comportamiento
 from .endpoints import usuario_endpoints
 from .config.seed import (
     crear_comportamientos_por_default,
