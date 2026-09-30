@@ -20,12 +20,13 @@ def jugador_datos():
         agility=50,
         control=60,
         speed=60,
-        strength=70,
+        strength=80,
     )
 
 
 def test_crear_jugador_guarda_jugador_correctamente(jugador_datos):
     db = MagicMock()
+    db.query.return_value.filter.return_value.first.return_value = None
 
     jugador = crear_jugador(jugador_datos, 10, db)
 
@@ -66,6 +67,7 @@ def test_crear_jugador_lanza_error_si_faltan_datos():
 def test_crear_jugador_lanza_error_si_hay_skills_negativas(jugador_datos):
     jugador_datos.power = -1
     db = MagicMock()
+    db.query.return_value.filter.return_value.first.return_value = None
 
     with pytest.raises(PacssPuntosNegativos):
         crear_jugador(jugador_datos, 10, db)
@@ -78,6 +80,7 @@ def test_crear_jugador_lanza_error_si_hay_skills_negativas(jugador_datos):
 def test_crear_jugador_lanza_error_si_supera_limite_de_atributos(jugador_datos):
     jugador_datos.power = 101
     db = MagicMock()
+    db.query.return_value.filter.return_value.first.return_value = None
 
     with pytest.raises(PacssSuperanLimiteError):
         crear_jugador(jugador_datos, 10, db)
@@ -87,9 +90,10 @@ def test_crear_jugador_lanza_error_si_supera_limite_de_atributos(jugador_datos):
     db.refresh.assert_not_called()
 
 
-def test_crear_jugador_lanza_error_si_la_suma_supera_300(jugador_datos):
+def test_crear_jugador_lanza_error_si_la_suma_no_es_300(jugador_datos):
     jugador_datos.strength = 81
     db = MagicMock()
+    db.query.return_value.filter.return_value.first.return_value = None
 
     with pytest.raises(PacssSuperanLimiteError):
         crear_jugador(jugador_datos, 10, db)

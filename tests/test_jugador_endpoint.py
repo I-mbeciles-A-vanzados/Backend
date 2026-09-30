@@ -85,5 +85,5 @@ def test_crear_jugador_devuelve_422_si_supera_limite(jugador_datos):
 
     assert error.value.status_code == 422
     assert error.value.detail == (
-        "Suma de Atributos > 300 o Atributo > 100"
+        "Suma de Atributos != 300 o Atributo no entre [20-100]"
     )
