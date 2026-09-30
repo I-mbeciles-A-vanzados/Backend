@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from unittest.mock import MagicMock
 
 import jwt
 import pytest
@@ -184,3 +185,155 @@ def test_crear_club_con_token_expirado_devuelve_401(cliente):
 
     assert respuesta.status_code == 401
     assert respuesta.json() == {"detail": "Token expirado"}
+
+def crear_usuario_y_obtener_token(cliente, nombre, email):
+    respuesta_registro = cliente.post(
+        "/usuario/registrar",
+        json={
+            "nombre": nombre,
+            "contrasena": "contra123",
+            "email": email,
+        },
+    )
+
+    assert respuesta_registro.status_code == 201
+
+    respuesta_login = cliente.post(
+        "/usuario/iniciar-sesion",
+        json={
+            "email": email,
+            "contrasena": "contra123",
+        },
+    )
+
+    assert respuesta_login.status_code == 200
+
+    return respuesta_login.json()["token"]
+
+def test_obtener_mis_clubes_devuelve_los_clubes_del_usuario_autenticado(cliente):
+    token_usuario_a = crear_usuario_y_obtener_token(
+        cliente,
+        "User a",
+        "usuario_a@prueba.com",
+    )
+    token_usuario_b = crear_usuario_y_obtener_token(
+        cliente,
+        "User b",
+        "usuario_b@prueba.com",
+    )
+
+    respuesta_crear_a = cliente.post(
+        "/club",
+        json={
+            "nombre_club": "Club User a",
+            "avatar": "cluba.png",
+        },
+        headers=headers_con_token(token_usuario_a),
+    )
+
+    respuesta_crear_b = cliente.post(
+        "/club",
+        json={
+            "nombre_club": "Club User b",
+            "avatar": "clubb.png",
+        },
+        headers=headers_con_token(token_usuario_b),
+    )
+
+    assert respuesta_crear_a.status_code == 201
+    assert respuesta_crear_b.status_code == 201
+
+    respuesta = cliente.get(
+        "/mis_clubes",
+        headers=headers_con_token(token_usuario_a),
+    )
+
+    assert respuesta.status_code == 200
+    assert respuesta.json() == {
+        "clubs": [
+            {
+                "club_id": respuesta_crear_a.json()["id"],
+                "nombre": "Club User a",
+                "avatar": "cluba.png",
+            }
+        ]
+    }
+
+
+def test_obtener_mis_clubes_devuelve_lista_vacia_si_no_posee_clubes(
+    cliente,
+    usuario_y_token,
+):
+    respuesta = cliente.get(
+        "/mis_clubes",
+        headers=headers_con_token(usuario_y_token),
+    )
+
+    assert respuesta.status_code == 200
+    assert respuesta.json() == {"clubs": []}
+
+
+def test_obtener_mis_clubes_ignora_usuario_id_enviado_en_body(cliente):
+    token_usuario_a = crear_usuario_y_obtener_token(
+        cliente,
+        "User a",
+        "usuario_a@prueba.com",
+    )
+    token_usuario_b = crear_usuario_y_obtener_token(
+        cliente,
+        "User b",
+        "usuario_b@prueba.com",
+    )
+
+    cliente.post(
+        "/club",
+        json={
+            "nombre_club": "Club User a",
+            "avatar": "cluba.png",
+        },
+        headers=headers_con_token(token_usuario_a),
+    )
+
+    respuesta = cliente.request(
+        "GET",
+        "/mis_clubes",
+        headers=headers_con_token(token_usuario_b),
+        json={"usuario_id": 1},
+    )
+
+    assert respuesta.status_code == 200
+    assert respuesta.json() == {"clubs": []}
+
+
+def test_obtener_mis_clubes_con_token_invalido_devuelve_401(cliente):
+    respuesta = cliente.get(
+        "/mis_clubes",
+        headers=headers_con_token("token-invalido"),
+    )
+
+    assert respuesta.status_code == 401
+    assert respuesta.json() == {
+        "detail": "Token inválido"
+    }
+
+
+def test_obtener_mis_clubes_con_token_expirado_devuelve_401(cliente):
+    token_expirado = jwt.encode(
+        {
+            "sub": "1",
+            "email": "usuario@prueba.com",
+            "exp": datetime.now(timezone.utc) - timedelta(minutes=1),
+        },
+        SECRET_KEY,
+        algorithm=ALGORITHM,
+    )
+
+    respuesta = cliente.get(
+        "/mis_clubes",
+        headers=headers_con_token(token_expirado),
+    )
+
+    assert respuesta.status_code == 401
+    assert respuesta.json() == {
+        "detail": "Token expirado"
+    }

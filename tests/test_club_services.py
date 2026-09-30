@@ -1,11 +1,13 @@
 import pytest
 from unittest.mock import MagicMock, patch
+from types import SimpleNamespace
 
 from Src.schemas.club_schemas import CrearClub
 from Src.services.club_services import (
     DatosUsuarioInvalidosError,
     ClubExistenteError,
-    crear_club
+    crear_club,
+    obtener_clubes_por_usuario
     )
 
 @pytest.fixture
@@ -66,3 +68,37 @@ def test_crear_club_lanza_error_si_los_datos_son_invalidos():
         crear_club(datos, 10, db)
 
     db.query.assert_not_called()
+
+
+def test_obtener_clubes_por_usuario_devuelve_clubes_obtenidos():
+    db = MagicMock()
+
+    clubes = [
+        SimpleNamespace(
+            id=1,
+            nombre_club="Boca Juniors",
+            avatar="boca.png",
+            id_usuario=10,
+        ),
+        SimpleNamespace(
+            id=2,
+            nombre_club="River Plate",
+            avatar="river.png",
+            id_usuario=10,
+        ),
+    ]
+
+    db.query.return_value.filter.return_value.all.return_value = clubes
+
+    resultado = obtener_clubes_por_usuario(10, db)
+
+    assert resultado == clubes
+
+def test_obtener_clubes_por_usuario_devuelve_lista_vacia_si_no_hay_clubes():
+    db = MagicMock()
+
+    db.query.return_value.filter.return_value.all.return_value = []
+
+    resultado = obtener_clubes_por_usuario(10, db)
+
+    assert resultado == []
