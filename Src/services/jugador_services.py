@@ -40,7 +40,7 @@ def check_pacss_limite (jugador: CreacionJugador)-> bool:
             jugador.strength) > 300)
 
 
-def crear_jugador (datos_jugador: CreacionJugador, db: Session) -> Jugador:
+def crear_jugador (datos_jugador: CreacionJugador, club_id: int, db: Session) -> Jugador:
 
     dataerror = check_datos(datos_jugador)
     
@@ -65,7 +65,7 @@ def crear_jugador (datos_jugador: CreacionJugador, db: Session) -> Jugador:
         control = datos_jugador.control,
         speed = datos_jugador.speed,
         strength = datos_jugador.strength,
-        id_club = \completar, verificar como se recibe el id del club
+        id_club=club_id
     )
 
     db.add(nuevo_jugador)
