@@ -2,6 +2,8 @@ from sqlalchemy.orm import Session
 from ..models.jugador import Jugador
 from ..schemas.jugador_schemas import CreacionJugador
 
+class JugadorExisteError(Exception):
+    pass
 
 class DatosJugadorInvalidosError(Exception):
     pass
@@ -42,7 +44,7 @@ def check_pacss_limite (jugador: CreacionJugador)-> bool:
         jugador.strength)
 
     return (any(pac < 20 or pac > 100 for pac in pacss)
-        or (sum(pacss) > 300))
+        or (sum(pacss) != 300))
 
 
 def crear_jugador (datos_jugador: CreacionJugador, club_id: int, db: Session) -> Jugador:
@@ -51,12 +53,20 @@ def crear_jugador (datos_jugador: CreacionJugador, club_id: int, db: Session) ->
     
     if dataerror:
         raise DatosJugadorInvalidosError
+    
+    jugador_existente = (db.query(Jugador).filter(Jugador.id_club==club_id,
+                                                Jugador.nombre_jugador == datos_jugador.nombre_jugador,
+                                                Jugador.dorsal == datos_jugador.dorsal)
+                                            .first())
+                                                
+    if jugador_existente:
+        raise JugadorExisteError
 
     datanegative = check_pacss_negativos(datos_jugador)
 
     if datanegative:
         raise PacssPuntosNegativos
-
+    
     datalimit = check_pacss_limite(datos_jugador)
 
     if datalimit:
