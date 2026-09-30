@@ -11,13 +11,6 @@ app.include_router(usuario_endpoints.router)
 app.include_router(club_endpoints.router)
 app.include_router(jugador_endpoints.router)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://localhost:5173/"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 Base.metadata.create_all(bind=engine)
 
