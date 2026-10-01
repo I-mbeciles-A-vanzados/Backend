@@ -40,6 +40,8 @@ El entorno se selecciona mediante la variable `ENVIRONMENT`:
 | `development` | `database_development.sqlite` |
 | `production` | `database.sqlite` |
 
+El vínculo Partido–EquipoEnPartido usa `equipos_en_partido.partido_id`; los antiguos campos `equipo_izq_id` y `equipo_der_id` ya no forman parte del modelo. `Base.metadata.create_all()` crea tablas faltantes, pero no migra una base SQLite existente. Si tenés una base creada con el esquema anterior, respaldala y migrala antes de usar este modelo; no la borres si necesitás conservar sus datos.
+
 ## Tests
 
 Ejecuta los tests usando el entorno de pruebas:
