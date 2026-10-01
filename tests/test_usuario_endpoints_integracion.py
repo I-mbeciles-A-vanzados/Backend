@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 
 from Src.app import app
 from Src.config.bd import SessionLocal
+from Src.models.comportamiento import Comportamiento
 from Src.models.usuario import Usuario
 
 
@@ -10,6 +11,7 @@ from Src.models.usuario import Usuario
 def limpiar_usuarios():
     db = SessionLocal()
     try:
+        db.query(Comportamiento).delete()
         db.query(Usuario).delete()
         db.commit()
     finally:
@@ -19,6 +21,7 @@ def limpiar_usuarios():
 
     db = SessionLocal()
     try:
+        db.query(Comportamiento).delete()
         db.query(Usuario).delete()
         db.commit()
     finally:

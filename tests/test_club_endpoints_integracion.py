@@ -10,12 +10,16 @@ from Src.config.bd import SessionLocal
 from Src.config.security import ALGORITHM, SECRET_KEY
 from Src.models.usuario import Usuario
 from Src.models.club import Club
+from Src.models.jugador import Jugador
+from Src.models.comportamiento import Comportamiento
 
 
 @pytest.fixture(autouse=True)
 def limpiar_datos():
     db = SessionLocal()
     try:
+        db.query(Jugador).delete()
+        db.query(Comportamiento).delete()
         db.query(Club).delete()
         db.query(Usuario).delete()
         db.commit()
@@ -26,6 +30,8 @@ def limpiar_datos():
 
     db = SessionLocal()
     try:
+        db.query(Jugador).delete()
+        db.query(Comportamiento).delete()
         db.query(Club).delete()
         db.query(Usuario).delete()
         db.commit()
