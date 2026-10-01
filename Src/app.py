@@ -6,12 +6,19 @@ from .models.usuario import Usuario
 from .endpoints import usuario_endpoints
 from .endpoints import club_endpoints
 from .endpoints import jugador_endpoints
+from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI()
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],  # Permite peticiones desde el puerto de React
+    allow_credentials=True,
+    allow_methods=["*"],                      # Permite métodos HTTP (POST, GET, OPTIONS, etc.)
+    allow_headers=["*"],                      # Permite todos los encabezados (Content-Type, etc.)
+)
 app.include_router(usuario_endpoints.router)
 app.include_router(club_endpoints.router)
 app.include_router(jugador_endpoints.router)
-
 
 Base.metadata.create_all(bind=engine)
 crear_usuario_sistema()
