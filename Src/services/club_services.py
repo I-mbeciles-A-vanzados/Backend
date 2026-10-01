@@ -30,3 +30,10 @@ def crear_club(datos_club: CrearClub, id_usuario: int, db: Session) -> Club:
     db.refresh(nuevo_club)
 
     return nuevo_club
+    
+def obtener_clubes_por_usuario(id_usuario: int, db: Session) -> list[Club]:
+    return (
+        db.query(Club)
+        .filter(Club.id_usuario == id_usuario)
+        .all()
+    )

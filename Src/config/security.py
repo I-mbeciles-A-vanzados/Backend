@@ -12,7 +12,7 @@ SECRET_KEY = os.getenv("SECRET_KEY", "clave_local_development")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24
 
-bearer = HTTPBearer()
+bearer = HTTPBearer(auto_error=False)
 
 def crear_token_de_acceso(user_id: int, email: str) -> str:
     payload = {
@@ -49,7 +49,10 @@ def obtener_user_id_desde_token(token: str) -> int:
         )
     
 
-def obtener_id_usuario_actual(credentials: HTTPAuthorizationCredentials = Depends(bearer)) -> int:
-    token = credentials.credentials
+def obtener_id_usuario_actual(credentials: HTTPAuthorizationCredentials | None = Depends(bearer),) -> int:
+    if credentials is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
+                        detail="No se proporcionó token de autorización",
+        )
 
-    return obtener_user_id_desde_token(token)
+    return obtener_user_id_desde_token(credentials.credentials)

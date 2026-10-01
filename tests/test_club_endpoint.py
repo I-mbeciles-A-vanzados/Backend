@@ -3,10 +3,11 @@ from unittest.mock import MagicMock, patch
 from fastapi import HTTPException
 from types import SimpleNamespace
 
-from Src.endpoints.club_endpoints import crear_club_endpoint
+from Src.endpoints.club_endpoints import crear_club_endpoint, obtener_mis_clubes
 from Src.services.club_services import (
     DatosUsuarioInvalidosError,
     ClubExistenteError,
+    obtener_clubes_por_usuario,
 )
 from Src.schemas.club_schemas import CrearClub
 
@@ -85,3 +86,55 @@ def test_crear_club_devuelve_409_si_el_club_ya_existe(
     assert error.value.detail == (
         "El club ingresado ya existe en el sistema"
     )
+
+def test_obtener_mis_clubes():
+    db = MagicMock()
+
+    clubes = [
+        SimpleNamespace(
+            id=1,
+            nombre_club="barcelona",
+            avatar="barcelona.png",
+            id_usuario=10,
+        ),
+        SimpleNamespace(
+            id=2,
+            nombre_club="rma",
+            avatar="rma.png",
+            id_usuario=10,
+        ),
+    ]
+
+    with patch(
+        "Src.endpoints.club_endpoints.obtener_clubes_por_usuario",
+        return_value=clubes,
+    ) as obtener_clubes_mock:
+        respuesta = obtener_mis_clubes(10, db)
+
+    obtener_clubes_mock.assert_called_once_with(10, db)
+    assert respuesta == {
+        "clubs": [
+            {
+                "club_id": 1,
+                "nombre": "barcelona",
+                "avatar": "barcelona.png",
+            },
+            {
+                "club_id": 2,
+                "nombre": "rma",
+                "avatar": "rma.png",
+            },
+        ]
+    }
+
+def test_obtener_mis_clubes_devuelve_lista_vacia_si_no_hay_clubes():
+    db = MagicMock()
+
+    with patch(
+        "Src.endpoints.club_endpoints.obtener_clubes_por_usuario",
+        return_value=[],
+    ) as obtener_clubes_mock:
+        respuesta = obtener_mis_clubes(10, db)
+
+    obtener_clubes_mock.assert_called_once_with(10, db)
+    assert respuesta == {"clubs": []}
