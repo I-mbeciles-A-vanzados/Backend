@@ -27,7 +27,6 @@ def test_crear_club_devuelve_datos_del_club_creado(club_datos):
         id=1,
         nombre_club=datos.nombre_club,
         avatar=datos.avatar,
-        id_usuario=10,
     )
 
     with patch(
@@ -47,7 +46,6 @@ def test_crear_club_devuelve_datos_del_club_creado(club_datos):
         "id": 1,
         "nombre_club": "Barcelona",
         "avatar": "barcelona.png",
-        "id_usuario": 10,
     }
 
 def test_crear_club_devuelve_400_si_los_datos_son_invalidos(
