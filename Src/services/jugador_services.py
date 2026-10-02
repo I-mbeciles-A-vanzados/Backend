@@ -88,3 +88,11 @@ def crear_jugador (datos_jugador: CreacionJugador, club_id: int, db: Session) ->
     db.refresh(nuevo_jugador)
 
     return nuevo_jugador
+
+def obtener_jugadores_por_club(club_id: int, db: Session) -> list[Jugador]:
+    return (
+        db.query(Jugador)
+        .filter(Jugador.id_club == club_id)
+        .order_by(Jugador.id)
+        .all()
+    )
