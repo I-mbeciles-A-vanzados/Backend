@@ -1,13 +1,16 @@
 import pytest
 from unittest.mock import MagicMock
+from types import SimpleNamespace
 
 from Src.models.club import Club
+from Src.models.jugador import Jugador
 from Src.schemas.jugador_schemas import CreacionJugador
 from Src.services.jugador_services import (
     DatosJugadorInvalidosError,
     PacssPuntosNegativos,
     PacssSuperanLimiteError,
     crear_jugador,
+    obtener_jugadores_por_club,
 )
 
 
@@ -101,3 +104,27 @@ def test_crear_jugador_lanza_error_si_la_suma_no_es_300(jugador_datos):
     db.add.assert_not_called()
     db.commit.assert_not_called()
     db.refresh.assert_not_called()
+
+def test_obtener_jugadores_por_club_devuelve_jugadores_del_club():
+    db = MagicMock()
+
+    jugadores = [
+        SimpleNamespace(id=1, nombre_jugador="Messi", id_club=10),
+        SimpleNamespace(id=2, nombre_jugador="Di María", id_club=10),
+    ]
+
+    (
+        db.query.return_value
+        .filter.return_value
+        .order_by.return_value
+        .all.return_value
+    ) = jugadores
+
+    resultado = obtener_jugadores_por_club(10, db)
+
+    db.query.assert_called_once_with(Jugador)
+    db.query.return_value.filter.assert_called_once()
+    db.query.return_value.filter.return_value.order_by.assert_called_once_with(
+        Jugador.id
+    )
+    assert resultado == jugadores

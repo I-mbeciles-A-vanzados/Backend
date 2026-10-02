@@ -134,3 +134,83 @@ def test_crear_jugador_devuelve_422_si_faltan_datos(cliente, club):
     respuesta = cliente.post(f"/club/{club.id}/jugadores", json=datos)
 
     assert respuesta.status_code == 422
+
+
+def test_obtener_jugadores_del_club_devuelve_plantel(cliente, club):
+    respuesta_creacion = cliente.post(
+        f"/club/{club.id}/jugadores",
+        json=datos_jugador(),
+    )
+
+    assert respuesta_creacion.status_code == 201
+
+    respuesta = cliente.get(f"/club/{club.id}/jugadores")
+
+    assert respuesta.status_code == 200
+    assert respuesta.json() == {
+        "jugadores": [
+            {
+                "jugador_id": respuesta_creacion.json()["id"],
+                "nombre": "Lionel Messi",
+                "dorsal": 10,
+                "pacss": {
+                    "power": 50,
+                    "agility": 50,
+                    "control": 60,
+                    "speed": 60,
+                    "strength": 80,
+                },
+            }
+        ]
+    }
+
+
+def test_obtener_jugadores_del_club_vacio_devuelve_lista_vacia(cliente, club):
+    respuesta = cliente.get(f"/club/{club.id}/jugadores")
+
+    assert respuesta.status_code == 200
+    assert respuesta.json() == {"jugadores": []}
+
+
+def test_obtener_jugadores_devuelve_403_si_club_pertenece_a_otro_usuario(
+    cliente,
+):
+    db = SessionLocal()
+    try:
+        club_del_otro = Club(
+            nombre_club="Club ajeno",
+            avatar="ajeno.png",
+            id_usuario=2,
+        )
+        db.add(club_del_otro)
+        db.commit()
+        db.refresh(club_del_otro)
+    finally:
+        db.close()
+
+    respuesta = cliente.get(f"/club/{club_del_otro.id}/jugadores")
+
+    assert respuesta.status_code == 403
+    assert respuesta.json() == {
+        "detail": "No tienes acceso a este club"
+    }
+
+
+def test_obtener_jugadores_devuelve_404_si_club_no_existe(cliente):
+    respuesta = cliente.get("/club/99999/jugadores")
+
+    assert respuesta.status_code == 404
+    assert respuesta.json() == {
+        "detail": "Club no encontrado"
+    }
+
+
+def test_obtener_jugadores_sin_token_devuelve_401(club):
+    cliente_sin_token = TestClient(app)
+
+    respuesta = cliente_sin_token.get(f"/club/{club.id}/jugadores")
+
+    assert respuesta.status_code == 401
+    assert respuesta.json() == {
+        "detail": "No se proporcionó token de autorización"
+    }
