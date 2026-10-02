@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 from ..config.bd import get_db
 from ..schemas.usuario_schemas import RegistroUsuario, LoginUsuario
@@ -24,10 +24,7 @@ def registrar(usuario: RegistroUsuario, db: Session = Depends(get_db)):
     except UsuarioExistenteError:
         raise HTTPException(status_code=409, detail='El mail ingresado ya existe en el sistema')
 
-    return {
-        'id': nuevo_usuario.id,
-        'nombre': nuevo_usuario.nombre
-    }
+    return Response(status_code=201)
 
 @router.post('/usuario/iniciar-sesion', status_code=200)
 def login(usuario: LoginUsuario, db: Session = Depends(get_db)):
