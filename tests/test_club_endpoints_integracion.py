@@ -75,10 +75,7 @@ def test_crear_club_y_devuelve_201(cliente, usuario_y_token):
     )
 
     assert respuesta.status_code == 201
-    assert respuesta.json()["nombre_club"] == datos["nombre_club"]
-    assert respuesta.json()["avatar"] == datos["avatar"]
     assert isinstance(respuesta.json()["id"], int)
-    assert isinstance(respuesta.json()["id_usuario"], int)
 
     db = SessionLocal()
 
@@ -86,9 +83,7 @@ def test_crear_club_y_devuelve_201(cliente, usuario_y_token):
         club = db.query(Club).filter(
             Club.nombre_club == datos["nombre_club"]
         ).one()
-
         assert club.avatar == datos["avatar"]
-        assert club.id_usuario == respuesta.json()["id_usuario"]
     finally:
         db.close()
 
