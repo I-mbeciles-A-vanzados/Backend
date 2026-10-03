@@ -3,9 +3,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config.bd import Base,engine
 from .config.seed import crear_usuario_sistema
 from .models.usuario import Usuario
+from .models.partido import Partido
 from .endpoints import usuario_endpoints
 from .endpoints import club_endpoints
 from .endpoints import jugador_endpoints
+from .endpoints import amistoso_endpoints
 from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI()
@@ -19,6 +21,7 @@ app.add_middleware(
 app.include_router(usuario_endpoints.router)
 app.include_router(club_endpoints.router)
 app.include_router(jugador_endpoints.router)
+app.include_router(amistoso_endpoints.router)
 
 Base.metadata.create_all(bind=engine)
 crear_usuario_sistema()
