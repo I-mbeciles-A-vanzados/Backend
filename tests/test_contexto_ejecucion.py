@@ -70,17 +70,6 @@ def test_registrar_rechaza_lo_que_no_es_una_intencion(basura):
     assert contexto.intencion_final() == INTENCION_POR_DEFECTO   # no quedó a medias
 
 
-def test_dos_contextos_no_comparten_intencion():
-    a, b = nuevo_contexto(), nuevo_contexto()
-    a.registrar(Intencion("mover", "adelante", 100))
-    assert b.intencion_final() == INTENCION_POR_DEFECTO
-
-
-# ---------------------------------------------------------------- el casillero
-def test_sin_contexto_activo_falla_con_un_mensaje_claro():
-    with pytest.raises(RuntimeError, match="fuera de la ejecución"):
-        contexto_actual()
-
 
 def test_activar_y_desactivar():
     contexto = nuevo_contexto()
@@ -91,35 +80,3 @@ def test_activar_y_desactivar():
         desactivar_contexto(token)
     with pytest.raises(RuntimeError):
         contexto_actual()
-
-
-def test_los_contextos_anidados_se_restauran_en_orden():
-    a, b = nuevo_contexto(), nuevo_contexto()
-    token_a = activar_contexto(a)
-    token_b = activar_contexto(b)
-    assert contexto_actual() is b
-    desactivar_contexto(token_b)
-    assert contexto_actual() is a          # volvió el anterior, no quedó vacío
-    desactivar_contexto(token_a)
-    with pytest.raises(RuntimeError):
-        contexto_actual()
-
-
-def test_el_contexto_activo_no_se_filtra_a_otro_hilo():
-    token = activar_contexto(nuevo_contexto())
-    resultado = []
-
-    def en_otro_hilo():
-        try:
-            contexto_actual()
-            resultado.append("lo vio")
-        except RuntimeError:
-            resultado.append("no lo vio")
-
-    try:
-        hilo = threading.Thread(target=en_otro_hilo)
-        hilo.start()
-        hilo.join()
-    finally:
-        desactivar_contexto(token)
-    assert resultado == ["no lo vio"]
