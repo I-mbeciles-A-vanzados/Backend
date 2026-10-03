@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from unittest.mock import MagicMock, patch
 from fastapi import HTTPException
@@ -34,7 +36,7 @@ def test_crear_club_devuelve_datos_del_club_creado(club_datos):
         return_value=club_creado,
     ) as crear_club_mock:
 
-        respuesta = crear_club_endpoint(datos, 10, db)
+        respuesta = asyncio.run(crear_club_endpoint(datos, 10, db))
 
     crear_club_mock.assert_called_once_with(
         datos,
@@ -56,11 +58,11 @@ def test_crear_club_devuelve_400_si_los_datos_son_invalidos(
         side_effect=DatosUsuarioInvalidosError,
     ):
         with pytest.raises(HTTPException) as error:
-            crear_club_endpoint(
+            asyncio.run(crear_club_endpoint(
                 club_datos,
                 10,
                 MagicMock(),
-            )
+            ))
 
     assert error.value.status_code == 400
     assert error.value.detail == "Datos invalidos"
@@ -74,11 +76,11 @@ def test_crear_club_devuelve_409_si_el_club_ya_existe(
         side_effect=ClubExistenteError,
     ):
         with pytest.raises(HTTPException) as error:
-            crear_club_endpoint(
+            asyncio.run(crear_club_endpoint(
                 club_datos,
                 10,
                 MagicMock(),
-            )
+            ))
 
     assert error.value.status_code == 409
     assert error.value.detail == (
