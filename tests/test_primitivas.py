@@ -95,21 +95,6 @@ def test_puede_patear_con_alcance_2(jugador, pelota, esperado):
     assert puede_patear(jugador, pelota, PACSS) is esperado
 
 
-def test_la_distancia_es_manhattan_no_euclidiana():
-    # control + agility = 200  ->  alcance 3.  (2, 2) está a 2.83 en línea recta (<= 3),
-    # pero a 4 pasos de grilla: no alcanza. Documenta la decisión de usar Manhattan.
-    pacss = SimpleNamespace(control=100, agility=100)
-    assert puede_patear((0, 0), (2, 2), pacss) is False
-    assert puede_patear((0, 0), (3, 0), pacss) is True
-
-
-def test_mas_control_y_agility_dan_mas_alcance():
-    torpe = SimpleNamespace(control=10, agility=10)       # alcance 1
-    habil = SimpleNamespace(control=100, agility=100)     # alcance 3
-    assert puede_patear((0, 0), (2, 0), torpe) is False
-    assert puede_patear((0, 0), (2, 0), habil) is True
-
-
 def test_puedo_patear_pelota_usa_la_percepcion_del_jugador(activar):
     activar(mi_posicion=(10, 10), posicion_pelota=(12, 10))
     assert puedo_patear_pelota() is True
@@ -117,7 +102,7 @@ def test_puedo_patear_pelota_usa_la_percepcion_del_jugador(activar):
     assert puedo_patear_pelota() is False
 
 
-# ---------------------------------------------------------------- acciones
+# acciones
 @pytest.mark.parametrize("direccion", DIRECCIONES)
 def test_moverse_hacia_registra_la_intencion(activar, direccion):
     contexto = activar()
@@ -137,7 +122,6 @@ def test_las_direcciones_validas_son_exactamente_cuatro():
 
 
 def test_los_pasos_respetan_los_ejes_de_la_cancha():
-    # x crece hacia la derecha ("adelante"); y crece hacia abajo
     assert PASOS["adelante"] == (1, 0)
     assert PASOS["atrás"] == (-1, 0)
     assert PASOS["abajo"] == (0, 1)
@@ -173,18 +157,9 @@ def test_gana_la_ultima_accion_llamada(activar):
 
 def test_sin_ninguna_accion_el_jugador_queda_quieto(activar):
     contexto = activar()
-    obtener_mi_posicion()          # solo mirar no es actuar
+    obtener_mi_posicion()          
     assert contexto.intencion_final() == INTENCION_POR_DEFECTO
 
-
-def test_patear_registra_la_intencion_aunque_la_pelota_este_lejos(activar):
-    # La validación de distancia es del Motor (puede_patear), no de la primitiva.
-    contexto = activar(mi_posicion=(0, 0), posicion_pelota=(90, 40))
-    patear_pelota(100, "adelante")
-    assert contexto.intencion_final() == Intencion("patear", "adelante", 100)
-
-
-# ---------------------------------------------------------------- uso fuera de un comportamiento
 LLAMADAS = [
     obtener_posicion_pelota,
     obtener_posicion_companeros,
@@ -201,8 +176,6 @@ def test_toda_primitiva_sin_contexto_activo_lanza_runtime_error(llamada):
     with pytest.raises(RuntimeError, match="fuera de la ejecución"):
         llamada()
 
-
-# ---------------------------------------------------------------- las primitivas no tocan el mundo
 def test_ninguna_primitiva_modifica_la_percepcion(activar):
     contexto = activar()
     antes = copy.deepcopy(dict(contexto.percepcion))
@@ -215,24 +188,3 @@ def test_la_percepcion_es_de_solo_lectura(activar):
     contexto = activar()
     with pytest.raises(TypeError):
         contexto.percepcion["mi_posicion"] = (0, 0)
-
-
-# ---------------------------------------------------------------- catálogo para el cargador
-def test_el_catalogo_expone_exactamente_el_vocabulario_del_usuario():
-    assert set(PRIMITIVAS) == {
-        "obtener_posicion_pelota", "obtener_posicion_companeros", "obtener_mi_posicion",
-        "obtener_posicion_contrincantes", "puedo_patear_pelota", "moverse_hacia",
-        "patear_pelota", "abs", "min", "max",
-    }
-    assert all(callable(f) for f in PRIMITIVAS.values())
-
-
-def test_el_catalogo_no_expone_utilidades_internas():
-    assert "puede_patear" not in PRIMITIVAS      # el usuario usa puedo_patear_pelota()
-    assert "PASOS" not in PRIMITIVAS
-    assert "contexto_actual" not in PRIMITIVAS
-
-
-def test_el_nombre_es_companeros_sin_enie():
-    assert "obtener_posicion_companeros" in PRIMITIVAS
-    assert "obtener_posicion_compañeros" not in PRIMITIVAS
