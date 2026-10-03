@@ -27,7 +27,6 @@ def crear_club_endpoint(club: CrearClub, usuario: int = Depends(obtener_id_usuar
         'id': nuevo_club.id,
         'nombre_club': nuevo_club.nombre_club,
         'avatar': nuevo_club.avatar,
-        'id_usuario': nuevo_club.id_usuario
     }
 
 @router.get('/mis_clubes', response_model=MisClubesResponse, status_code=200)

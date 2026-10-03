@@ -21,7 +21,7 @@ def usuario_registro():
         email="marticrack@email.com",
     )
 
-def test_registrar_devuelve_id_y_nombre_del_usuario_creado(usuario_registro):
+def test_registrar_devuelve_201(usuario_registro):
     datos = usuario_registro
     db = MagicMock()
     usuario_creado = SimpleNamespace(id=1, nombre=datos.nombre)
@@ -34,7 +34,8 @@ def test_registrar_devuelve_id_y_nombre_del_usuario_creado(usuario_registro):
 
     crear_usuario_mock.assert_called_once_with(datos, db)
 
-    assert respuesta == {"id": 1, "nombre": "Martina Correa"}
+    assert respuesta.status_code == 201
+    assert respuesta.body == b""
 
 
 def test_registrar_devuelve_400_si_los_datos_son_invalidos(usuario_registro):
