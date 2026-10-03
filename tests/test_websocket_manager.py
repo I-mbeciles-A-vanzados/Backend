@@ -1,0 +1,59 @@
+import asyncio
+from unittest.mock import AsyncMock
+
+from Src.ws.websocket_manager import WebSocketManager
+
+
+def test_conectar_acepta_y_registra_la_conexion():
+    manager = WebSocketManager()
+    websocket = AsyncMock()
+
+    asyncio.run(manager.conectar(7, websocket))
+
+    websocket.accept.assert_awaited_once()
+    assert manager.active_connections == {7: [websocket]}
+
+
+def test_desconectar_elimina_el_club_cuando_no_quedan_conexiones():
+    manager = WebSocketManager()
+    websocket = AsyncMock()
+    manager.active_connections[7] = [websocket]
+
+    manager.desconectar(7, websocket)
+
+    assert manager.active_connections == {}
+
+
+def test_desconectar_ignora_una_conexion_no_registrada():
+    manager = WebSocketManager()
+    websocket = AsyncMock()
+
+    manager.desconectar(7, websocket)
+
+    assert manager.active_connections == {}
+
+
+def test_broadcast_envia_el_mensaje_a_todos_los_clubes():
+    manager = WebSocketManager()
+    websocket_a = AsyncMock()
+    websocket_b = AsyncMock()
+    manager.active_connections = {1: [websocket_a], 2: [websocket_b]}
+    mensaje = {"tipo": "actualizacion"}
+
+    asyncio.run(manager.broadcast(mensaje))
+
+    websocket_a.send_json.assert_awaited_once_with(mensaje)
+    websocket_b.send_json.assert_awaited_once_with(mensaje)
+
+
+def test_broadcast_a_club_solo_envia_a_las_conexiones_del_club():
+    manager = WebSocketManager()
+    websocket_a = AsyncMock()
+    websocket_b = AsyncMock()
+    manager.active_connections = {1: [websocket_a], 2: [websocket_b]}
+    mensaje = {"tipo": "gol"}
+
+    asyncio.run(manager.broadcast_a_club(1, mensaje))
+
+    websocket_a.send_json.assert_awaited_once_with(mensaje)
+    websocket_b.send_json.assert_not_awaited()
