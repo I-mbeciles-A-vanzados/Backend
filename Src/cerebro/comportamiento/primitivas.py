@@ -1,4 +1,4 @@
-from ..contexto_ejecucion import Intencion, contexto_actual
+from .ejecutar_comportamiento import Intencion, contexto_actual
 
 PASOS = {"adelante": (1, 0), "atrás": (-1, 0), "arriba": (0, -1), "abajo": (0, 1)}
 
