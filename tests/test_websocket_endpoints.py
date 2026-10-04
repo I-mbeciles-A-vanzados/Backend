@@ -32,3 +32,16 @@ def test_ruta_websocket_acepta_mensajes_y_cierra_la_conexion():
             assert len(manager.active_connections[12]) == 1
 
     assert manager.active_connections == {}
+
+
+def test_ruta_websocket_de_partido_usa_conexiones_separadas():
+    manager = WebSocketManager()
+    client = TestClient(app)
+
+    with patch("Src.ws.websocket_endpoints.websocket_manager", manager):
+        with client.websocket_connect("/ws/partido/42") as websocket:
+            websocket.send_text("mensaje de prueba")
+            assert len(manager.partido_connections[42]) == 1
+
+    assert manager.active_connections == {}
+    assert manager.partido_connections == {}

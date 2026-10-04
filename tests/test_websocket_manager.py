@@ -57,3 +57,16 @@ def test_broadcast_a_club_solo_envia_a_las_conexiones_del_club():
 
     websocket_a.send_json.assert_awaited_once_with(mensaje)
     websocket_b.send_json.assert_not_awaited()
+
+
+def test_broadcast_a_partido_solo_envia_a_las_conexiones_del_partido():
+    manager = WebSocketManager()
+    websocket_a = AsyncMock()
+    websocket_b = AsyncMock()
+    manager.partido_connections = {10: [websocket_a], 20: [websocket_b]}
+    mensaje = {"evento": "tick"}
+
+    asyncio.run(manager.broadcast_a_partido(10, mensaje))
+
+    websocket_a.send_json.assert_awaited_once_with(mensaje)
+    websocket_b.send_json.assert_not_awaited()

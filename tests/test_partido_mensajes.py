@@ -1,0 +1,153 @@
+import pytest
+
+from Src.partido.modelos.cancha import Cancha
+from Src.partido.modelos.equipo_en_partido import EquipoEnPartido
+from Src.partido.modelos.estado_partido import EstadoPartido
+from Src.partido.modelos.jugador_en_partido import JugadorEnPartido, Pacss
+from Src.ws.websocket_partido_mensajes import (
+    crear_mensaje_gol,
+    crear_mensaje_inicio_partido,
+    crear_mensaje_partido_finalizado,
+    crear_mensaje_tick,
+)
+
+
+PACSS = Pacss(60, 60, 60, 60, 60)
+
+
+def crear_equipo(id_club: int, id_jugador_inicial: int, lado_izquierdo: bool):
+    jugadores = [
+        JugadorEnPartido(
+            id_jugador=id_jugador_inicial + indice,
+            pacss=PACSS,
+            posicion_inicial=(indice, 10),
+            es_titular=indice <= 3,
+            id_comportamiento=id_jugador_inicial + indice if indice <= 3 else None,
+            dorsal=indice,
+            nombre_jugador=f"Jugador {id_jugador_inicial + indice}",
+        )
+        for indice in range(1, 7)
+    ]
+    arco_propio = Cancha.arco_izquierdo if lado_izquierdo else Cancha.arco_derecho
+    arco_contrincante = Cancha.arco_derecho if lado_izquierdo else Cancha.arco_izquierdo
+    return EquipoEnPartido(
+        id_club,
+        jugadores,
+        arco_propio,
+        arco_contrincante,
+        nombre_club=f"Club {id_club}",
+    )
+
+
+def test_crear_mensaje_tick_serializa_jugadores_y_pelota():
+    estado = EstadoPartido(
+        crear_equipo(1, 0, True),
+        crear_equipo(2, 10, False),
+        Cancha.mediocampo,
+    )
+
+    mensaje = crear_mensaje_tick(estado)
+
+    assert mensaje["evento"] == "tick"
+    assert len(mensaje["Jugadores"]) == 12
+    assert mensaje["Jugadores"][0] == {
+        "id": 1,
+        "dorsal": 1,
+        "posicion": (1, 10),
+    }
+    assert mensaje["pelota"] == (50, 25)
+
+
+def test_crear_mensaje_inicio_partido_serializa_clubes_y_jugadores():
+    estado = EstadoPartido(
+        crear_equipo(1, 0, True),
+        crear_equipo(2, 10, False),
+        Cancha.mediocampo,
+    )
+
+    mensaje = crear_mensaje_inicio_partido(estado)
+
+    assert mensaje == {
+        "evento": "inicio_partido",
+        "club_izquierda": {
+            "club_id": 1,
+            "nombre": "Club 1",
+            "titulares": [
+                {"id": 1, "dorsal": 1, "nombre": "Jugador 1"},
+                {"id": 2, "dorsal": 2, "nombre": "Jugador 2"},
+                {"id": 3, "dorsal": 3, "nombre": "Jugador 3"},
+            ],
+            "suplentes": [
+                {"id": 4, "dorsal": 4, "nombre": "Jugador 4"},
+                {"id": 5, "dorsal": 5, "nombre": "Jugador 5"},
+                {"id": 6, "dorsal": 6, "nombre": "Jugador 6"},
+            ],
+        },
+        "club_derecha": {
+            "club_id": 2,
+            "nombre": "Club 2",
+            "titulares": [
+                {"id": 11, "dorsal": 1, "nombre": "Jugador 11"},
+                {"id": 12, "dorsal": 2, "nombre": "Jugador 12"},
+                {"id": 13, "dorsal": 3, "nombre": "Jugador 13"},
+            ],
+            "suplentes": [
+                {"id": 14, "dorsal": 4, "nombre": "Jugador 14"},
+                {"id": 15, "dorsal": 5, "nombre": "Jugador 15"},
+                {"id": 16, "dorsal": 6, "nombre": "Jugador 16"},
+            ],
+        },
+    }
+
+
+def test_crear_mensaje_gol_serializa_club_anotador():
+    estado = EstadoPartido(
+        crear_equipo(1, 0, True),
+        crear_equipo(2, 10, False),
+        Cancha.mediocampo,
+    )
+
+    mensaje = crear_mensaje_gol(estado, 1)
+
+    assert mensaje == {
+        "evento": "gol",
+        "id_club": 1,
+        "nombre_club": "Club 1",
+    }
+
+
+def test_crear_mensaje_partido_finalizado_serializa_ganador_y_goles():
+    estado = EstadoPartido(
+        crear_equipo(1, 0, True),
+        crear_equipo(2, 10, False),
+        Cancha.mediocampo,
+    )
+    estado.sumar_gol(1)
+    estado.sumar_gol(1)
+    estado.sumar_gol(2)
+
+    mensaje = crear_mensaje_partido_finalizado(estado)
+
+    assert mensaje == {
+        "evento": "partido_finalizado",
+        "resultado": "victoria",
+        "ganador": "Club 1",
+        "goles_club_izquierda": 2,
+        "goles_club_derecha": 1,
+    }
+
+
+def test_crear_mensaje_partido_finalizado_serializa_empate():
+    estado = EstadoPartido(
+        crear_equipo(1, 0, True),
+        crear_equipo(2, 10, False),
+        Cancha.mediocampo,
+    )
+
+    assert crear_mensaje_partido_finalizado(estado) == {
+        "evento": "partido_finalizado",
+        "resultado": "empate",
+        "ganador": None,
+        "goles_club_izquierda": 0,
+        "goles_club_derecha": 0,
+    }
