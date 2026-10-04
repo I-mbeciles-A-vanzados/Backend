@@ -58,7 +58,6 @@ def test_broadcast_a_club_solo_envia_a_las_conexiones_del_club():
     websocket_a.send_json.assert_awaited_once_with(mensaje)
     websocket_b.send_json.assert_not_awaited()
 
-
 def test_enviar_a_usuario_solo_envia_a_sus_conexiones():
     manager = WebSocketManager()
     websocket_a = AsyncMock()
@@ -81,3 +80,15 @@ def test_conectar_y_desconectar_usuario_usan_el_registro_de_usuarios():
 
     websocket.accept.assert_awaited_once()
     assert manager.active_user_connections == {}
+
+def test_broadcast_a_partido_solo_envia_a_las_conexiones_del_partido():
+    manager = WebSocketManager()
+    websocket_a = AsyncMock()
+    websocket_b = AsyncMock()
+    manager.partido_connections = {10: [websocket_a], 20: [websocket_b]}
+    mensaje = {"evento": "tick"}
+
+    asyncio.run(manager.broadcast_a_partido(10, mensaje))
+
+    websocket_a.send_json.assert_awaited_once_with(mensaje)
+    websocket_b.send_json.assert_not_awaited()

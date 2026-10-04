@@ -15,7 +15,6 @@ async def club_websocket(websocket: WebSocket, club_id: int):
     except WebSocketDisconnect:
         websocket_manager.desconectar(club_id, websocket)
 
-
 @router.websocket('/ws/amistosos')
 async def websocket_amistosos(websocket: WebSocket, token: str = Query(...)):
     try:
@@ -33,3 +32,13 @@ async def websocket_amistosos(websocket: WebSocket, token: str = Query(...)):
             await websocket.receive_text()
     except WebSocketDisconnect:
         websocket_manager.desconectar_usuario(usuario_id, websocket)
+
+@router.websocket('/ws/partido/{partido_id}')
+async def partido_websocket(websocket: WebSocket, partido_id: int):
+    await websocket_manager.conectar_partido(partido_id, websocket)
+    try:
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        websocket_manager.desconectar_partido(partido_id, websocket)
+
