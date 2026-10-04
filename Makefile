@@ -2,7 +2,7 @@ PYTHON := venv/bin/python
 PIP := venv/bin/pip
 APP := Src.app:app
 
-.PHONY: install run test compile clean
+.PHONY: install run test test-cov compile clean
 
 install:
 	python3 -m venv venv
@@ -13,6 +13,9 @@ run:
 
 test:
 	ENVIRONMENT=test $(PYTHON) -m pytest
+
+test-cov:
+	ENVIRONMENT=test $(PYTHON) -m pytest --cov=Src --cov-report=term-missing
 
 compile:
 	$(PYTHON) -m compileall Src
