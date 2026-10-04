@@ -64,4 +64,4 @@ def estado_partido():
         arco_propio=Cancha.arco_derecho,
         arco_contrincante=Cancha.arco_izquierdo,
     )
-    return EstadoPartido(equipo_1, equipo_2, posicion_pelota=(50, 25))
+    return EstadoPartido(equipo_1, equipo_2, posicion_pelota=(50, 25), partido_id=42)

@@ -7,7 +7,13 @@ from .cancha import Posicion, validar_posicion
 
 class EstadoPartido:
 
-    def __init__(self, equipo_1: EquipoEnPartido, equipo_2: EquipoEnPartido, posicion_pelota):
+    def __init__(
+        self,
+        equipo_1: EquipoEnPartido,
+        equipo_2: EquipoEnPartido,
+        posicion_pelota,
+        partido_id: int,
+    ):
 
         for equipo in (equipo_1, equipo_2):
             if not isinstance(equipo, EquipoEnPartido):
@@ -19,14 +25,20 @@ class EstadoPartido:
         ids_2 = {jugador.id_jugador for jugador in equipo_2.jugadores}
         if ids_1 & ids_2:
             raise ValueError(f"jugadores presentes en los dos equipos: {sorted(ids_1 & ids_2)}")
+        if partido_id is None:
+            raise ValueError("partido_id es obligatorio")
 
         pelota = validar_posicion(posicion_pelota)
 
+        self._partido_id = partido_id
         self._equipos = (equipo_1, equipo_2)
         self._posicion_pelota = pelota
         self._tick_actual = 0
         self._movimiento_pelota = (0, 0, 0)  # (dx, dy, celdas por tick); 0 = quieta
 
+    @property
+    def partido_id(self) -> int:
+        return self._partido_id
 
     @property
     def posicion_pelota(self) -> Posicion:

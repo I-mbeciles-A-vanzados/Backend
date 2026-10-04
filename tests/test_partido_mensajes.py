@@ -44,6 +44,7 @@ def test_crear_mensaje_tick_serializa_jugadores_y_pelota():
         crear_equipo(1, 0, True),
         crear_equipo(2, 10, False),
         Cancha.mediocampo,
+        partido_id=1,
     )
 
     mensaje = crear_mensaje_tick(estado)
@@ -63,6 +64,7 @@ def test_crear_mensaje_inicio_partido_serializa_clubes_y_jugadores():
         crear_equipo(1, 0, True),
         crear_equipo(2, 10, False),
         Cancha.mediocampo,
+        partido_id=1,
     )
 
     mensaje = crear_mensaje_inicio_partido(estado)
@@ -105,6 +107,7 @@ def test_crear_mensaje_gol_serializa_club_anotador():
         crear_equipo(1, 0, True),
         crear_equipo(2, 10, False),
         Cancha.mediocampo,
+        partido_id=1,
     )
 
     mensaje = crear_mensaje_gol(estado, 1)
@@ -121,6 +124,7 @@ def test_crear_mensaje_partido_finalizado_serializa_ganador_y_goles():
         crear_equipo(1, 0, True),
         crear_equipo(2, 10, False),
         Cancha.mediocampo,
+        partido_id=1,
     )
     estado.sumar_gol(1)
     estado.sumar_gol(1)
@@ -142,6 +146,7 @@ def test_crear_mensaje_partido_finalizado_serializa_empate():
         crear_equipo(1, 0, True),
         crear_equipo(2, 10, False),
         Cancha.mediocampo,
+        partido_id=1,
     )
 
     assert crear_mensaje_partido_finalizado(estado) == {
