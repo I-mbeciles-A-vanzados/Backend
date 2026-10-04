@@ -7,6 +7,7 @@ from ..services.club_services import (
     DatosUsuarioInvalidosError,
     ClubExistenteError,
     crear_club,
+    obtener_todos_los_clubes,
     obtener_clubes_por_usuario
 )
 
@@ -43,6 +44,21 @@ async def crear_club_endpoint(club: CrearClub, usuario: int = Depends(obtener_id
 @router.get('/mis_clubes', response_model=MisClubesResponse, status_code=200)
 def obtener_mis_clubes(usuario_id: int = Depends(obtener_id_usuario_actual), db: Session = Depends(get_db)):
     clubes = obtener_clubes_por_usuario(usuario_id, db)
+    
+    return {
+        "clubs" : [
+            {
+                "club_id": club.id,
+                "nombre": club.nombre_club,
+                "avatar": club.avatar,
+            }
+            for club in clubes
+        ]
+    }
+
+@router.get('/clubes', response_model=MisClubesResponse, status_code=200)
+def obtener_todos_los_clubs_existentes(db: Session = Depends(get_db)):
+    clubes = obtener_todos_los_clubes(db)
     
     return {
         "clubs" : [
