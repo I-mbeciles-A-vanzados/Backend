@@ -1,16 +1,21 @@
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 from ..config.bd import get_db
-from ..schemas.usuario_schemas import RegistroUsuario, LoginUsuario
+from ..schemas.usuario_schemas import (
+    ComportamientosResponse,
+    LoginUsuario,
+    RegistroUsuario,
+)
 
 from ..services.usuario_services import (
     DatosUsuarioInvalidosError,
     UsuarioExistenteError,
     CredencialesInvalidasError,
     crear_usuario,
-    login_usuario
+    login_usuario,
+    obtener_comportamientos_disponibles,
 )
-from ..config.security import crear_token_de_acceso
+from ..config.security import crear_token_de_acceso, obtener_id_usuario_actual
 
 router = APIRouter()
 
@@ -37,4 +42,23 @@ def login(usuario: LoginUsuario, db: Session = Depends(get_db)):
 
     return {
         "token": token
+    }
+
+
+@router.get("/usuario/comportamientos", response_model=ComportamientosResponse, status_code=200)
+def obtener_mis_comportamientos(
+    usuario_id: int = Depends(obtener_id_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    comportamientos = obtener_comportamientos_disponibles(usuario_id, db)
+
+    return {
+        "comportamientos": [
+            {
+                "comportamiento_id": comportamiento.id,
+                "nombre": comportamiento.nombre,
+                "codigo": comportamiento.codigo,
+            }
+            for comportamiento in comportamientos
+        ]
     }
