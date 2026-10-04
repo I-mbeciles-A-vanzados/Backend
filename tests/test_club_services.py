@@ -1,12 +1,15 @@
 import pytest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 from types import SimpleNamespace
 
+from Src.models.club import Club
+from Src.models.jugador import Jugador
 from Src.schemas.club_schemas import CrearClub
 from Src.services.club_services import (
     DatosUsuarioInvalidosError,
     ClubExistenteError,
     crear_club,
+    obtener_todos_los_clubes,
     obtener_clubes_por_usuario
     )
 
@@ -100,5 +103,25 @@ def test_obtener_clubes_por_usuario_devuelve_lista_vacia_si_no_hay_clubes():
     db.query.return_value.filter.return_value.all.return_value = []
 
     resultado = obtener_clubes_por_usuario(10, db)
+
+    assert resultado == []
+
+def test_obtener_todos_los_clubes_devuelve_clubes_sin_filtrar_usuario():
+    db = MagicMock()
+    clubes = [SimpleNamespace(id=1), SimpleNamespace(id=2)]
+    db.query.return_value.all.return_value = clubes
+
+    resultado = obtener_todos_los_clubes(db)
+
+    assert resultado == clubes
+    db.query.assert_called_once_with(Club)
+    db.query.return_value.filter.assert_not_called()
+
+
+def test_obtener_todos_los_clubes_devuelve_lista_vacia_si_no_hay_clubes():
+    db = MagicMock()
+    db.query.return_value.all.return_value = []
+
+    resultado = obtener_todos_los_clubes(db)
 
     assert resultado == []
