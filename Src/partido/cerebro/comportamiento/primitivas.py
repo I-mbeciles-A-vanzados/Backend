@@ -33,8 +33,11 @@ def puedo_patear_pelota() -> bool:
 
 # --- Acción (sin ejecutar)-------------------------------------------------
 def moverse_hacia(direccion, speed): _registrar("mover", direccion, speed)
-def patear_pelota(fuerza, direccion): _registrar("patear", direccion, fuerza)
-
+def patear_pelota(fuerza, direccion): 
+    _registrar("patear", direccion, fuerza)
+    if not puedo_patear_pelota():
+        return
+    _registrar("patear", direccion, fuerza)
 
 PRIMITIVAS = {
     f.__name__: f for f in (
