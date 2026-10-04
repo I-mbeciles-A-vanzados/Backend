@@ -47,3 +47,9 @@ def comportamiento():
     elif mi_y > medio_y:
         moverse_hacia("arriba", 100)
 '''
+
+COMPORTAMIENTOS_DEFAULT = [
+    ("Buscar la pelota y patear", BUSCAR_LA_PELOTA_Y_PATEAR),
+    ("Ir al arco", IR_AL_ARCO),
+    ("Ir al mediocampo", IR_AL_MEDIOCAMPO),
+]

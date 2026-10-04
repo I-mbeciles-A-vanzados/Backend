@@ -1,8 +1,10 @@
 from sqlalchemy.orm import Session
-from pathlib import Path
+
 from ..config.bd import SessionLocal
 from ..models.usuario import Usuario
 from ..models.comportamiento import Comportamiento
+from .comportamientos_default import COMPORTAMIENTOS_DEFAULT
+
 
 def crear_usuario_sistema():
     db = SessionLocal()
@@ -18,59 +20,29 @@ def crear_usuario_sistema():
         db.commit()
     db.close()
 
-def crear_comportamientos_por_default():
-    ruta_comportamientos = (
-        Path(__file__).resolve().parent.parent / "comportamientos"
-    )
 
-    comportamientos_default = [
-        {
-            "nombre": "Buscar la pelota y patear",
-            "archivo": "buscar_pelota_y_patear.py",
-        },
-        {
-            "nombre": "Ir al arco",
-            "archivo": "ir_arco_contrincante.py",
-        },
-        {
-            "nombre": "Ir al mediocampo",
-            "archivo": "ir_mediocampo.py",
-        },
-    ]
+# hace que la bd quede con los comportamientos default
+def cargar_comportamientos_default(db: Session) -> None:
+    for nombre, codigo in COMPORTAMIENTOS_DEFAULT:
+        existente = (
+            db.query(Comportamiento)
+            .filter(Comportamiento.id_usuario.is_(None), Comportamiento.nombre == nombre)
+            .first()
+        )
+        if existente:
+            existente.codigo = codigo.strip()
+        else:
+            db.add(Comportamiento(id_usuario=None, nombre=nombre, codigo=codigo.strip()))
+    db.commit()
 
+
+def crear_comportamientos_por_default() -> None:
     db = SessionLocal()
     try:
-        for comportamiento_default in comportamientos_default:
-            nombre = comportamiento_default["nombre"]
-
-            ya_existe = (
-                db.query(Comportamiento)
-                .filter(
-                    Comportamiento.id_usuario == 0,
-                    Comportamiento.nombre == nombre,
-                )
-                .first()
-            )
-
-            if ya_existe:
-                continue
-
-            ruta_archivo = (
-                ruta_comportamientos / comportamiento_default["archivo"]
-            )
-            codigo = ruta_archivo.read_text(encoding="utf-8")
-
-            db.add(
-                Comportamiento(
-                    id_usuario=0,
-                    nombre=nombre,
-                    codigo=codigo,
-                )
-            )
-
-        db.commit()
-    except Exception:
-        db.rollback()
-        raise
+        cargar_comportamientos_default(db)
     finally:
         db.close()
+
+
+def ejecutar_seed() -> None:
+    crear_comportamientos_por_default()
