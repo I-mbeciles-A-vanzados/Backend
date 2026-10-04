@@ -1,0 +1,102 @@
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+from fastapi import HTTPException
+
+from Src.endpoints.partido_endpoints import invitar_amistoso
+from Src.schemas.partido_schemas import CrearAmistosoRequest
+from Src.services.partido_service import (
+    RequisitosAmistosoNoCumplidosError,
+)
+
+
+@pytest.fixture
+def datos_amistoso():
+    return CrearAmistosoRequest(
+        id_creador=10,
+        id_invitado=20,
+    )
+
+
+def test_invitar_amistoso_devuelve_el_amistoso_y_notifica_al_invitado(
+    datos_amistoso,
+):
+    db = MagicMock()
+
+    amistoso = SimpleNamespace(
+        id=7,
+        tipo="AMISTOSO",
+        estado="PENDIENTE",
+        club_creador_id=10,
+        club_invitado_id=20,
+        club_invitado=SimpleNamespace(id_usuario=2),
+    )
+
+    with patch(
+        "Src.endpoints.partido_endpoints.crear_amistoso",
+        return_value=amistoso,
+    ) as crear_amistoso_mock, patch(
+        "Src.endpoints.partido_endpoints.websocket_manager.enviar_a_usuario",
+        new_callable=AsyncMock,
+    ) as enviar_a_usuario_mock:
+        respuesta = asyncio.run(
+            invitar_amistoso(
+                datos_amistoso,
+                usuario_id=1,
+                db=db,
+            )
+        )
+
+    crear_amistoso_mock.assert_called_once_with(
+        datos_amistoso,
+        1,
+        db,
+    )
+
+    enviar_a_usuario_mock.assert_awaited_once_with(
+        2,
+        {
+            "evento": "amistoso.invitacion_creada",
+            "amistoso": {
+                "amistoso_id": 7,
+                "tipo": "AMISTOSO",
+                "estado": "PENDIENTE",
+                "club_creador_id": 10,
+                "club_invitado_id": 20,
+            },
+        },
+    )
+
+    assert respuesta == {
+        "amistoso_id": 7,
+        "tipo": "AMISTOSO",
+        "estado": "PENDIENTE",
+        "club_creador_id": 10,
+        "club_invitado_id": 20,
+    }
+
+
+def test_invitar_amistoso_devuelve_422_si_no_se_cumplen_requisitos(
+    datos_amistoso,
+):
+    with patch(
+        "Src.endpoints.partido_endpoints.crear_amistoso",
+        side_effect=RequisitosAmistosoNoCumplidosError(
+            "El club creador debe tener al menos 6 jugadores"
+        ),
+    ):
+        with pytest.raises(HTTPException) as error:
+            asyncio.run(
+                invitar_amistoso(
+                    datos_amistoso,
+                    usuario_id=1,
+                    db=MagicMock(),
+                )
+            )
+
+    assert error.value.status_code == 422
+    assert error.value.detail == (
+        "El club creador debe tener al menos 6 jugadores"
+    )

@@ -37,3 +37,6 @@ def obtener_clubes_por_usuario(id_usuario: int, db: Session) -> list[Club]:
         .filter(Club.id_usuario == id_usuario)
         .all()
     )
+
+def obtener_todos_los_clubes(db: Session) -> list[Club]:
+    return db.query(Club).all()
