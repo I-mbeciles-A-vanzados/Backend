@@ -4,7 +4,7 @@ from types import MappingProxyType
 
 import pytest
 
-from Src.cerebro.contexto_ejecucion import (
+from Src.partido.cerebro.contexto_ejecucion import (
     INTENCION_POR_DEFECTO,
     ContextoDeEjecucion,
     Intencion,
