@@ -12,6 +12,5 @@ class Partido(Base):
     estado = Column(String(20), nullable=False)
     club_creador_id = Column(Integer, ForeignKey("clubes.id"), nullable=False,)
     club_invitado_id = Column(Integer, ForeignKey("clubes.id"), nullable=False,)
-    creado_en = Column(DateTime, nullable=False, default=datetime.now(timezone.utc))
     club_creador = relationship("Club", foreign_keys=[club_creador_id])
     club_invitado = relationship("Club", foreign_keys=[club_invitado_id])
