@@ -2,11 +2,11 @@ from types import MappingProxyType, SimpleNamespace
 
 import pytest
 
-from Src.cerebro.cerebro_jugador import CerebroLocal
-from Src.cerebro.comportamiento.cargador import cargar_comportamiento
-from Src.cerebro.comportamiento.errores_de_comportamiento import ErrorDeEjecucionDeComportamiento
-from Src.cerebro.comportamiento.primitivas import PRIMITIVAS
-from Src.cerebro.contexto_ejecucion import INTENCION_POR_DEFECTO, Intencion
+from Src.partido.cerebro.cerebro_jugador import CerebroLocal
+from Src.partido.cerebro.comportamiento.cargador import cargar_comportamiento
+from Src.partido.cerebro.comportamiento.errores_de_comportamiento import ErrorDeEjecucionDeComportamiento
+from Src.partido.cerebro.comportamiento.primitivas import PRIMITIVAS
+from Src.partido.cerebro.contexto_ejecucion import INTENCION_POR_DEFECTO, Intencion
 
 PACSS = SimpleNamespace(power=60, agility=60, control=60, speed=60, strength=60)
 CONSTANTES = MappingProxyType({"POSICION_ARCO_CONTRINCANTE": (100, 25)})

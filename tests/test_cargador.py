@@ -1,14 +1,14 @@
 import pytest
 
-from Src.cerebro.comportamiento.cargador import NOMBRE_FUNCION_ENTRADA, cargar_comportamiento
-from Src.cerebro.comportamiento.comportamiento_cargado import ComportamientoCargado
-from Src.cerebro.comportamiento.errores_de_comportamiento import (
+from Src.partido.cerebro.comportamiento.cargador import NOMBRE_FUNCION_ENTRADA, cargar_comportamiento
+from Src.partido.cerebro.comportamiento.comportamiento_cargado import ComportamientoCargado
+from Src.partido.cerebro.comportamiento.errores_de_comportamiento import (
     ErrorDeCargaDeComportamiento,
     ErrorDeComportamiento,
     ErrorDeEjecucionDeComportamiento,
 )
-from Src.cerebro.comportamiento.primitivas import PRIMITIVAS
-from Src.cerebro.contexto_ejecucion import ContextoDeEjecucion, Intencion
+from Src.partido.cerebro.comportamiento.primitivas import PRIMITIVAS
+from Src.partido.cerebro.contexto_ejecucion import ContextoDeEjecucion, Intencion
 from types import MappingProxyType, SimpleNamespace
 
 PACSS = SimpleNamespace(power=60, agility=60, control=60, speed=60, strength=60)

@@ -3,10 +3,10 @@ from types import MappingProxyType, SimpleNamespace
 
 import pytest
 
-from Src.cerebro.comportamiento.cargador import cargar_comportamiento
-from Src.cerebro.comportamiento.errores_de_comportamiento import ErrorDeEjecucionDeComportamiento
-from Src.cerebro.comportamiento.primitivas import PRIMITIVAS
-from Src.cerebro.contexto_ejecucion import (
+from Src.partido.cerebro.comportamiento.cargador import cargar_comportamiento
+from Src.partido.cerebro.comportamiento.errores_de_comportamiento import ErrorDeEjecucionDeComportamiento
+from Src.partido.cerebro.comportamiento.primitivas import PRIMITIVAS
+from Src.partido.cerebro.contexto_ejecucion import (
     INTENCION_POR_DEFECTO,
     ContextoDeEjecucion,
     Intencion,

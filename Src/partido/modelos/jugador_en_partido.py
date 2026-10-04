@@ -1,0 +1,72 @@
+from dataclasses import dataclass
+from typing import Optional
+
+from .cancha import Posicion, validar_posicion
+
+@dataclass(frozen=True)
+class Pacss:
+
+    power: int
+    agility: int
+    control: int
+    speed: int
+    strength: int
+
+class JugadorEnPartido:
+
+    def __init__(
+        self,
+        id_jugador: int,
+        pacss: Pacss,
+        posicion_inicial,
+        es_titular: bool,
+        id_comportamiento: Optional[int] = None,
+    ):
+
+        if es_titular and id_comportamiento is None:
+            raise ValueError(f"el titular {id_jugador} necesita un comportamiento asignado")
+        if not es_titular and id_comportamiento is not None:
+            raise ValueError(f"el suplente {id_jugador} no puede tener comportamiento asignado")
+
+        self._id_jugador = id_jugador
+        self._pacss = pacss
+        self._posicion_tick = validar_posicion(posicion_inicial)
+        self._es_titular = es_titular
+        self._id_comportamiento = id_comportamiento
+        self._esperando_cambio = False
+
+
+    @property
+    def id_jugador(self) -> int:
+        return self._id_jugador
+
+    @property
+    def pacss(self) -> Pacss:
+        return self._pacss
+
+    @property
+    def posicion_tick(self) -> Posicion:
+        return self._posicion_tick
+
+    @property
+    def es_titular(self) -> bool:
+        return self._es_titular
+
+    @property
+    def id_comportamiento(self) -> Optional[int]:
+        return self._id_comportamiento
+
+    @property
+    def esperando_cambio(self) -> bool:
+        return self._esperando_cambio
+
+    def mover_a(self, nueva_posicion) -> None:
+
+        self._posicion_tick = validar_posicion(nueva_posicion)
+
+    def __repr__(self) -> str:
+        rol = "titular" if self._es_titular else "suplente"
+        return (
+            f"JugadorEnPartido(id={self._id_jugador}, {rol}, "
+            f"pos={tuple(self._posicion_tick)}, comportamiento={self._id_comportamiento})"
+        )
