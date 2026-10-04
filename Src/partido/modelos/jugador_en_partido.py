@@ -21,6 +21,8 @@ class JugadorEnPartido:
         posicion_inicial,
         es_titular: bool,
         id_comportamiento: Optional[int] = None,
+        dorsal: Optional[int] = None,
+        nombre_jugador: Optional[str] = None,
     ):
 
         if es_titular and id_comportamiento is None:
@@ -29,6 +31,8 @@ class JugadorEnPartido:
             raise ValueError(f"el suplente {id_jugador} no puede tener comportamiento asignado")
 
         self._id_jugador = id_jugador
+        self._dorsal = dorsal
+        self._nombre_jugador = nombre_jugador
         self._pacss = pacss
         self._posicion_tick = validar_posicion(posicion_inicial)
         self._es_titular = es_titular
@@ -39,6 +43,14 @@ class JugadorEnPartido:
     @property
     def id_jugador(self) -> int:
         return self._id_jugador
+
+    @property
+    def dorsal(self) -> Optional[int]:
+        return self._dorsal
+
+    @property
+    def nombre_jugador(self) -> Optional[str]:
+        return self._nombre_jugador
 
     @property
     def pacss(self) -> Pacss:

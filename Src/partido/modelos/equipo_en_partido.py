@@ -1,4 +1,4 @@
-from typing import Iterable, Tuple
+from typing import Iterable, Optional, Tuple
 
 from .jugador_en_partido import JugadorEnPartido
 from .cancha import Posicion, validar_posicion
@@ -14,6 +14,7 @@ class EquipoEnPartido:
         jugadores: Iterable[JugadorEnPartido],
         arco_propio,
         arco_contrincante,
+        nombre_club: Optional[str] = None,
     ):
 
         jugadores = tuple(jugadores)
@@ -41,6 +42,7 @@ class EquipoEnPartido:
             raise ValueError("el arco propio y el arco contrincante deben ser distintos")
 
         self._id_club = id_club
+        self._nombre_club = nombre_club
         self._jugadores = jugadores
         self._goles = 0
         self._arco_propio = arco_propio
@@ -49,6 +51,10 @@ class EquipoEnPartido:
     @property
     def id_club(self) -> int:
         return self._id_club
+
+    @property
+    def nombre_club(self) -> Optional[str]:
+        return self._nombre_club
 
     @property
     def goles(self) -> int:
