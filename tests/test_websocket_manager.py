@@ -57,3 +57,27 @@ def test_broadcast_a_club_solo_envia_a_las_conexiones_del_club():
 
     websocket_a.send_json.assert_awaited_once_with(mensaje)
     websocket_b.send_json.assert_not_awaited()
+
+
+def test_enviar_a_usuario_solo_envia_a_sus_conexiones():
+    manager = WebSocketManager()
+    websocket_a = AsyncMock()
+    websocket_b = AsyncMock()
+    manager.active_user_connections = {10: [websocket_a], 20: [websocket_b]}
+    mensaje = {"evento": "amistoso.invitacion_creada"}
+
+    asyncio.run(manager.enviar_a_usuario(10, mensaje))
+
+    websocket_a.send_json.assert_awaited_once_with(mensaje)
+    websocket_b.send_json.assert_not_awaited()
+
+
+def test_conectar_y_desconectar_usuario_usan_el_registro_de_usuarios():
+    manager = WebSocketManager()
+    websocket = AsyncMock()
+
+    asyncio.run(manager.conectar_usuario(10, websocket))
+    manager.desconectar_usuario(10, websocket)
+
+    websocket.accept.assert_awaited_once()
+    assert manager.active_user_connections == {}
