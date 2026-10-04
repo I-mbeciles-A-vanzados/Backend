@@ -332,3 +332,60 @@ def test_obtener_mis_clubes_con_token_expirado_devuelve_401(cliente):
     assert respuesta.json() == {
         "detail": "Token expirado"
     }
+
+
+def test_obtener_todos_los_clubes_devuelve_clubes_de_distintos_usuarios(
+    cliente,
+):
+    db = SessionLocal()
+
+    try:
+        club_usuario_a = Club(
+            nombre_club="Club Usuario A",
+            avatar="club-a.png",
+            id_usuario=1,
+        )
+        club_usuario_b = Club(
+            nombre_club="Club Usuario B",
+            avatar="club-b.png",
+            id_usuario=2,
+        )
+
+        db.add_all([club_usuario_a, club_usuario_b])
+        db.commit()
+        db.refresh(club_usuario_a)
+        db.refresh(club_usuario_b)
+    finally:
+        db.close()
+
+    respuesta = cliente.get("/clubes")
+
+    assert respuesta.status_code == 200
+    assert {
+        (
+            club["club_id"],
+            club["nombre"],
+            club["avatar"],
+        )
+        for club in respuesta.json()["clubs"]
+    } == {
+        (
+            club_usuario_a.id,
+            "Club Usuario A",
+            "club-a.png",
+        ),
+        (
+            club_usuario_b.id,
+            "Club Usuario B",
+            "club-b.png",
+        ),
+    }
+
+
+def test_obtener_todos_los_clubes_devuelve_lista_vacia_si_no_existen(
+    cliente,
+):
+    respuesta = cliente.get("/clubes")
+
+    assert respuesta.status_code == 200
+    assert respuesta.json() == {"clubs": []}
