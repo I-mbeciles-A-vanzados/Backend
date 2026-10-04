@@ -3,9 +3,9 @@ from sqlalchemy.orm import Session
 
 from ..config.bd import get_db
 from ..config.security import obtener_id_usuario_actual, obtener_user_id_desde_token
-from ..schemas.amistoso_schemas import AmistosoResponse, CrearAmistosoRequest
-from ..services.amistoso_service import RequisitosAmistosoNoCumplidosError, crear_amistoso
-# from ..websoclet_manager import manager
+from ..schemas.partido_schemas import AmistosoResponse, CrearAmistosoRequest
+from ..services.partido_service import RequisitosAmistosoNoCumplidosError, crear_amistoso
+from ..ws.websocket_manager import websocket_manager
 
 router = APIRouter()
 
@@ -19,7 +19,7 @@ async def invitar_amistoso(datos: CrearAmistosoRequest, usuario_id: int = Depend
             detail=str(error),
         )
 
-    await manager.enviar_a_usuario(
+    await websocket_manager.enviar_a_usuario(
         amistoso.club_invitado.id_usuario,
         {
             "evento": "amistoso.invitacion_creada",
@@ -40,25 +40,3 @@ async def invitar_amistoso(datos: CrearAmistosoRequest, usuario_id: int = Depend
         "club_creador_id": amistoso.club_creador_id,
         "club_invitado_id": amistoso.club_invitado_id,
     }
-
-
-@router.websocket("/ws/amistosos")
-async def websocket_amistosos(
-    websocket: WebSocket,
-    token: str = Query(...),
-):
-    try:
-        usuario_id = obtener_user_id_desde_token(token)
-    except HTTPException:
-        await websocket.close(
-            code=status.WS_1008_POLICY_VIOLATION,
-        )
-        return
-
-    await manager.conectar(usuario_id, websocket)
-
-    try:
-        while True:
-            await websocket.receive_text()
-    except WebSocketDisconnect:
-        manager.desconectar(usuario_id, websocket)

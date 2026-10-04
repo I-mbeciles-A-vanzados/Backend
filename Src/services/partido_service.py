@@ -4,7 +4,7 @@ from ..models.club import Club
 from ..models.comportamiento import Comportamiento
 from ..models.jugador import Jugador
 from ..models.partido import Partido
-from ..schemas.amistoso_schemas import CrearAmistosoRequest
+from ..schemas.partido_schemas import CrearAmistosoRequest
 
 
 class RequisitosAmistosoNoCumplidosError(Exception):
