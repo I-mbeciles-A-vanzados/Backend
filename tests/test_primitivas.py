@@ -1,10 +1,9 @@
-"""Ticket 1 - primitivas: lo que el usuario puede llamar desde su comportamiento."""
 import copy
 from types import MappingProxyType, SimpleNamespace
 
 import pytest
 
-from Src.cerebro.comportamiento.primitivas import (
+from Src.partido.cerebro.comportamiento.primitivas import (
     PASOS,
     PRIMITIVAS,
     moverse_hacia,
@@ -16,7 +15,7 @@ from Src.cerebro.comportamiento.primitivas import (
     puede_patear,
     puedo_patear_pelota,
 )
-from Src.cerebro.contexto_ejecucion import (
+from Src.partido.cerebro.contexto_ejecucion import (
     INTENCION_POR_DEFECTO,
     ContextoDeEjecucion,
     Intencion,
