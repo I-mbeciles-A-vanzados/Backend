@@ -7,7 +7,7 @@ from .endpoints import usuario_endpoints
 from .endpoints import club_endpoints
 from .endpoints import jugador_endpoints
 from .ws import websocket_endpoints
-from .models.partido import Partido
+from .models.partido import Partido, SeleccionPartido
 from .endpoints import partido_endpoints
 from .config.seed import (
     crear_comportamientos_por_default,
