@@ -19,7 +19,6 @@ class ComportamientoCargado: # comportamiento listo para ejecutarse
     _funcion: Callable[[], None] = field(repr=False, compare=False)
 
     def ejecutar(self, contexto: ContextoDeEjecucion) -> Intencion:
-        self._funcion.__globals__.update(contexto.constantes)
 
         token = activar_contexto(contexto)
         try:

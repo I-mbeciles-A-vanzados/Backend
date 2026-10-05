@@ -50,7 +50,7 @@ def test_le_entrega_al_comportamiento_la_percepcion_y_las_constantes_recibidas()
     texto = (
         "def comportamiento():\n"
         "    x, y = obtener_mi_posicion()\n"
-        "    arco_x, arco_y = POSICION_ARCO_CONTRINCANTE\n"
+        "    arco_x, arco_y = obtener_posicion_arco_contrincante()\n"
         "    moverse_hacia('adelante' if x < arco_x else 'atrás', 100)\n"
     )
     cerebro = CerebroLocal({1: cargar(texto)})
