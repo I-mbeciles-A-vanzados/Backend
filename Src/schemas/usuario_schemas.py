@@ -12,3 +12,13 @@ class LoginUsuario(BaseModel):
     @property
     def email_normalizado(self) -> str:
         return (self.email or "").strip().lower()
+
+
+class ComportamientoResponse(BaseModel):
+    comportamiento_id: int
+    nombre: str
+    codigo: str
+
+
+class ComportamientosResponse(BaseModel):
+    comportamientos: list[ComportamientoResponse]

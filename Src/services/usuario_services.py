@@ -1,5 +1,6 @@
 # ----- Imports del proyecto
 from ..models.usuario import Usuario
+from ..models.comportamiento import Comportamiento
 from ..schemas.usuario_schemas import RegistroUsuario, LoginUsuario
 
 # ------- Imports de librerias externas
@@ -66,3 +67,22 @@ def login_usuario(datos_login: LoginUsuario, db: Session) -> Usuario:
         raise CredencialesInvalidasError
 
     return usuario
+
+
+def obtener_comportamientos_disponibles(usuario_id: int, db: Session) -> list[Comportamiento]:
+    comportamientos_propios = (
+        db.query(Comportamiento)
+        .filter(Comportamiento.id_usuario == usuario_id)
+        .order_by(Comportamiento.id)
+        .all()
+    )
+
+    if comportamientos_propios:
+        return comportamientos_propios
+
+    return (
+        db.query(Comportamiento)
+        .filter(Comportamiento.id_usuario == 0)
+        .order_by(Comportamiento.id)
+        .all()
+    )
