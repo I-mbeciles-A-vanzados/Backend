@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from ..config.bd import get_db
 from ..config.security import obtener_id_usuario_actual, obtener_user_id_desde_token
+from ..models.partido import Partido
 from ..schemas.partido_schemas import AmistosoResponse, CrearAmistosoRequest, UnirseAmistosoRequest
 from ..services.partido_service import (
     AccesoAmistosoDenegadoError,
@@ -24,6 +25,7 @@ async def unirse_a_amistoso(partido_id: int, datos: UnirseAmistosoRequest,
     usuario_id: int = Depends(obtener_id_usuario_actual),
     db: Session = Depends(get_db),
 ):
+    partido = db.get(Partido, partido_id)
     try:
         director = unirse_amistoso(partido_id, datos, usuario_id, db)
     except AmistosoNoExisteError as error:
@@ -37,6 +39,20 @@ async def unirse_a_amistoso(partido_id: int, datos: UnirseAmistosoRequest,
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(error)
         )
+
+    await websocket_manager.broadcast_a_club(
+        partido.club_creador_id,
+        {
+            "evento": "amistoso.aceptado",
+            "amistoso": {
+                "amistoso_id": partido.id,
+                "tipo": partido.tipo,
+                "estado": partido.estado,
+                "club_creador_id": partido.club_creador_id,
+                "club_invitado_id": partido.club_invitado_id,
+            },
+        },
+    )
 
     background_tasks.add_task(director.jugar)
     return {
@@ -54,8 +70,8 @@ async def invitar_amistoso(datos: CrearAmistosoRequest, usuario_id: int = Depend
             detail=str(error),
         )
 
-    await websocket_manager.enviar_a_usuario(
-        amistoso.club_invitado.id_usuario,
+    await websocket_manager.broadcast_a_club(
+        amistoso.club_invitado_id,
         {
             "evento": "amistoso.invitacion_creada",
             "amistoso": {
