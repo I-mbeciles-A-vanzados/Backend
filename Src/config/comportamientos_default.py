@@ -4,7 +4,7 @@ BUSCAR_LA_PELOTA_Y_PATEAR = '''
 def comportamiento():
     mi_x, mi_y = obtener_mi_posicion()
     pelota_x, pelota_y = obtener_posicion_pelota()
-    arco_x, arco_y = obtener_posicion_arco_contrincante()
+    arco_x, arco_y = POSICION_ARCO_CONTRINCANTE
 
     if puedo_patear_pelota():
         patear_pelota(100, "adelante" if arco_x > mi_x else "atrás")
@@ -21,7 +21,7 @@ def comportamiento():
 IR_AL_ARCO = '''
 def comportamiento():
     mi_x, mi_y = obtener_mi_posicion()
-    arco_x, arco_y = obtener_posicion_arco_contrincante()
+    arco_x, arco_y = POSICION_ARCO_CONTRINCANTE
 
     if mi_x < arco_x:
         moverse_hacia("adelante", 100)
@@ -36,7 +36,7 @@ def comportamiento():
 IR_AL_MEDIOCAMPO = '''
 def comportamiento():
     mi_x, mi_y = obtener_mi_posicion()
-    medio_x, medio_y = obtener_posicion_mediocampo()
+    medio_x, medio_y = POSICION_MEDIOCAMPO
 
     if mi_x < medio_x:
         moverse_hacia("adelante", 100)
