@@ -96,10 +96,10 @@ def rechazar_partido(partido_id: int, usuario_id: int, db: Session) -> dict:
         )
 
     datos_notificacion = {
-        "partido_id": partido.id,
+        "amistoso_id": partido.id,                 
+        "estado": "RECHAZADO",
         "club_creador_id": partido.club_creador_id,
         "club_invitado_id": partido.club_invitado_id,
-        "nombre_club_invitado": partido.club_invitado.nombre,
     }
 
     db.delete(partido)
