@@ -11,6 +11,7 @@ Colaboradores (se los entregan desde afuera):
   motor    -> MotorDeJuego.resolver(estado, intenciones) -> lista de eventos
   relator  -> publicar(estado)
 """
+import asyncio
 from typing import Mapping
 
 from ..engine.motor_de_juego import Gol
@@ -68,11 +69,10 @@ class DirectorDelPartido:
         msg_iniciar = crear_mensaje_inicio_partido(self._estado)
         await websocket_manager.broadcast_a_partido(self._estado.partido_id, msg_iniciar)
         
-        for _ in range(self._total_ticks_partido):
+        for tick in range(self._total_ticks_partido):
             await self.ejecutar_tick()
-        
-        if tick < self._total_ticks_partido - 1:
-            await asyncio.sleep(0.1)
+            if tick < self._total_ticks_partido - 1:
+                await asyncio.sleep(0.1)
 
         # mandar mensaje de finalizar partido
         msg_finalizar = crear_mensaje_partido_finalizado(self._estado)
