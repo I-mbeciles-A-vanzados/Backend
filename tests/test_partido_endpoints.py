@@ -6,7 +6,11 @@ import pytest
 from fastapi import HTTPException
 
 from Src.endpoints.partido_endpoints import invitar_amistoso
-from Src.schemas.partido_schemas import CrearAmistosoRequest
+from Src.schemas.partido_schemas import (
+    CrearAmistosoRequest,
+    JugadorSeleccionRequest,
+    SeleccionClubRequest,
+)
 from Src.services.partido_service import (
     RequisitosAmistosoNoCumplidosError,
 )
@@ -17,6 +21,16 @@ def datos_amistoso():
     return CrearAmistosoRequest(
         id_creador=10,
         id_invitado=20,
+        seleccion=SeleccionClubRequest(
+            titulares=[
+                JugadorSeleccionRequest(id_jugador=jugador_id, id_comportamiento=1)
+                for jugador_id in (1, 2, 3)
+            ],
+            suplentes=[
+                JugadorSeleccionRequest(id_jugador=jugador_id)
+                for jugador_id in (4, 5, 6)
+            ],
+        ),
     )
 
 

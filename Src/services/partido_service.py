@@ -42,18 +42,6 @@ def crear_amistoso(datos: CrearAmistosoRequest, usuario_id: int, db: Session) ->
             "El club invitado debe pertenecer a otro usuario"
         )
 
-    if datos.seleccion is None:
-        cantidad_jugadores = (
-            db.query(Jugador)
-            .filter(Jugador.id_club == club_creador.id)
-            .count()
-        )
-
-        if cantidad_jugadores < 6:
-            raise RequisitosAmistosoNoCumplidosError(
-                "El club creador debe tener al menos 6 jugadores"
-            )
-
     comportamiento_propio = (
         db.query(Comportamiento)
         .filter(Comportamiento.id_usuario == usuario_id)
@@ -82,63 +70,62 @@ def crear_amistoso(datos: CrearAmistosoRequest, usuario_id: int, db: Session) ->
         db.add(amistoso)
         db.flush()
 
-        if datos.seleccion is not None:
-            jugadores_seleccionados = (
-                datos.seleccion.titulares + datos.seleccion.suplentes
+        jugadores_seleccionados = (
+            datos.seleccion.titulares + datos.seleccion.suplentes
+        )
+        if len(datos.seleccion.titulares) != 3:
+            raise RequisitosAmistosoNoCumplidosError(
+                "La selección debe tener exactamente 3 titulares"
             )
-            if len(datos.seleccion.titulares) != 3:
-                raise RequisitosAmistosoNoCumplidosError(
-                    "La selección debe tener exactamente 3 titulares"
-                )
-            if len(datos.seleccion.suplentes) != 3:
-                raise RequisitosAmistosoNoCumplidosError(
-                    "La selección debe tener exactamente 3 suplentes"
-                )
+        if len(datos.seleccion.suplentes) != 3:
+            raise RequisitosAmistosoNoCumplidosError(
+                "La selección debe tener exactamente 3 suplentes"
+            )
 
-            ids_jugadores = [jugador.id_jugador for jugador in jugadores_seleccionados]
-            if len(set(ids_jugadores)) != len(ids_jugadores):
-                raise RequisitosAmistosoNoCumplidosError(
-                    "La selección no puede tener jugadores repetidos"
-                )
+        ids_jugadores = [jugador.id_jugador for jugador in jugadores_seleccionados]
+        if len(set(ids_jugadores)) != len(ids_jugadores):
+            raise RequisitosAmistosoNoCumplidosError(
+                "La selección no puede tener jugadores repetidos"
+            )
 
-            jugadores = db.query(Jugador).filter(
-                Jugador.id.in_(ids_jugadores),
-                Jugador.id_club == club_creador.id,
-            ).all()
-            if len(jugadores) != len(ids_jugadores):
-                raise RequisitosAmistosoNoCumplidosError(
-                    "Todos los jugadores deben pertenecer al club creador"
-                )
+        jugadores = db.query(Jugador).filter(
+            Jugador.id.in_(ids_jugadores),
+            Jugador.id_club == club_creador.id,
+        ).all()
+        if len(jugadores) != len(ids_jugadores):
+            raise RequisitosAmistosoNoCumplidosError(
+                "Todos los jugadores deben pertenecer al club creador"
+            )
 
-            ids_comportamientos = {
-                jugador.id_comportamiento
-                for jugador in datos.seleccion.titulares
-            }
-            if any(id_comportamiento is None for id_comportamiento in ids_comportamientos):
-                raise RequisitosAmistosoNoCumplidosError(
-                    "Cada titular debe tener un comportamiento asignado"
-                )
+        ids_comportamientos = {
+            jugador.id_comportamiento
+            for jugador in datos.seleccion.titulares
+        }
+        if any(id_comportamiento is None for id_comportamiento in ids_comportamientos):
+            raise RequisitosAmistosoNoCumplidosError(
+                "Cada titular debe tener un comportamiento asignado"
+            )
 
-            comportamientos = db.query(Comportamiento).filter(
-                Comportamiento.id.in_(ids_comportamientos),
-                (Comportamiento.id_usuario == usuario_id)
-                | (Comportamiento.id_usuario == 0),
-            ).all()
-            if len(comportamientos) != len(ids_comportamientos):
-                raise RequisitosAmistosoNoCumplidosError(
-                    "Los comportamientos de los titulares no están disponibles"
-                )
+        comportamientos = db.query(Comportamiento).filter(
+            Comportamiento.id.in_(ids_comportamientos),
+            (Comportamiento.id_usuario == usuario_id)
+            | (Comportamiento.id_usuario == 0),
+        ).all()
+        if len(comportamientos) != len(ids_comportamientos):
+            raise RequisitosAmistosoNoCumplidosError(
+                "Los comportamientos de los titulares no están disponibles"
+            )
 
-            for jugador in jugadores_seleccionados:
-                db.add(
-                    SeleccionPartido(
-                        partido_id=amistoso.id,
-                        club_id=club_creador.id,
-                        jugador_id=jugador.id_jugador,
-                        es_titular=jugador in datos.seleccion.titulares,
-                        id_comportamiento=jugador.id_comportamiento,
-                    )
+        for jugador in jugadores_seleccionados:
+            db.add(
+                SeleccionPartido(
+                    partido_id=amistoso.id,
+                    club_id=club_creador.id,
+                    jugador_id=jugador.id_jugador,
+                    es_titular=jugador in datos.seleccion.titulares,
+                    id_comportamiento=jugador.id_comportamiento,
                 )
+            )
 
         db.commit()
         db.refresh(amistoso)

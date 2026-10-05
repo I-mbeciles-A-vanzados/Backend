@@ -3,7 +3,11 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from Src.schemas.partido_schemas import CrearAmistosoRequest
+from Src.schemas.partido_schemas import (
+    CrearAmistosoRequest,
+    JugadorSeleccionRequest,
+    SeleccionClubRequest,
+)
 from Src.services.partido_service import (
     RequisitosAmistosoNoCumplidosError,
     crear_amistoso,
@@ -15,6 +19,19 @@ def datos_amistoso():
     return CrearAmistosoRequest(
         id_creador=10,
         id_invitado=20,
+        seleccion=SeleccionClubRequest(
+            titulares=[
+                JugadorSeleccionRequest(
+                    id_jugador=jugador_id,
+                    id_comportamiento=1,
+                )
+                for jugador_id in (1, 2, 3)
+            ],
+            suplentes=[
+                JugadorSeleccionRequest(id_jugador=jugador_id)
+                for jugador_id in (4, 5, 6)
+            ],
+        ),
     )
 
 
@@ -90,6 +107,7 @@ def test_crear_amistoso_falla_si_se_invita_al_mismo_club():
     datos = CrearAmistosoRequest(
         id_creador=10,
         id_invitado=10,
+        seleccion=SeleccionClubRequest(),
     )
 
     db.get.side_effect = [
@@ -104,7 +122,7 @@ def test_crear_amistoso_falla_si_se_invita_al_mismo_club():
         crear_amistoso(datos, 1, db)
 
 
-def test_crear_amistoso_falla_si_el_creador_tiene_menos_de_seis_jugadores(
+def test_crear_amistoso_falla_si_la_seleccion_no_tiene_tres_titulares(
     datos_amistoso,
 ):
     db = MagicMock()
@@ -114,13 +132,11 @@ def test_crear_amistoso_falla_si_el_creador_tiene_menos_de_seis_jugadores(
         SimpleNamespace(id=20, id_usuario=2),
     ]
 
-    consulta_jugadores = MagicMock()
-    consulta_jugadores.filter.return_value.count.return_value = 5
-    db.query.return_value = consulta_jugadores
+    datos_amistoso.seleccion.titulares = []
 
     with pytest.raises(
         RequisitosAmistosoNoCumplidosError,
-        match="al menos 6 jugadores",
+        match="exactamente 3 titulares",
     ):
         crear_amistoso(datos_amistoso, 1, db)
 
@@ -135,9 +151,6 @@ def test_crear_amistoso_falla_si_no_hay_comportamientos_disponibles(
         SimpleNamespace(id=20, id_usuario=2),
     ]
 
-    consulta_jugadores = MagicMock()
-    consulta_jugadores.filter.return_value.count.return_value = 6
-
     consulta_comportamiento_propio = MagicMock()
     consulta_comportamiento_propio.filter.return_value.first.return_value = None
 
@@ -145,7 +158,6 @@ def test_crear_amistoso_falla_si_no_hay_comportamientos_disponibles(
     consulta_comportamiento_default.filter.return_value.first.return_value = None
 
     db.query.side_effect = [
-        consulta_jugadores,
         consulta_comportamiento_propio,
         consulta_comportamiento_default,
     ]

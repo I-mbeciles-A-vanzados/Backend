@@ -14,7 +14,7 @@ class SeleccionClubRequest(BaseModel):
 class CrearAmistosoRequest(BaseModel):
     id_creador: int
     id_invitado: int
-    seleccion: SeleccionClubRequest | None = None
+    seleccion: SeleccionClubRequest
 
 class AmistosoResponse(BaseModel):
     amistoso_id: int

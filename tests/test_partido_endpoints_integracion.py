@@ -112,6 +112,34 @@ def preparar_amistoso_valido():
         db.close()
 
 
+def seleccion_valida(club_id):
+    db = SessionLocal()
+
+    try:
+        jugadores = db.query(Jugador).filter(
+            Jugador.id_club == club_id
+        ).order_by(Jugador.id).all()
+        comportamiento_id = db.query(Comportamiento).filter(
+            Comportamiento.id_usuario == 1
+        ).one().id
+
+        return {
+            "titulares": [
+                {
+                    "id_jugador": jugador.id,
+                    "id_comportamiento": comportamiento_id,
+                }
+                for jugador in jugadores[:3]
+            ],
+            "suplentes": [
+                {"id_jugador": jugador.id}
+                for jugador in jugadores[3:6]
+            ],
+        }
+    finally:
+        db.close()
+
+
 def test_crear_amistoso_persiste_y_devuelve_201(cliente):
     club_creador_id, club_invitado_id = preparar_amistoso_valido()
 
@@ -120,6 +148,7 @@ def test_crear_amistoso_persiste_y_devuelve_201(cliente):
         json={
             "id_creador": club_creador_id,
             "id_invitado": club_invitado_id,
+            "seleccion": seleccion_valida(club_creador_id),
         },
         headers=headers_con_token(1),
     )
@@ -206,6 +235,22 @@ def test_crear_amistoso_persiste_la_seleccion_del_club_creador(cliente):
         db.close()
 
 
+def test_crear_amistoso_rechaza_la_peticion_sin_seleccion(cliente):
+    club_creador_id, club_invitado_id = preparar_amistoso_valido()
+
+    respuesta = cliente.post(
+        "/amistoso/invitar",
+        json={
+            "id_creador": club_creador_id,
+            "id_invitado": club_invitado_id,
+        },
+        headers=headers_con_token(1),
+    )
+
+    assert respuesta.status_code == 422
+    assert respuesta.json()["detail"][0]["loc"] == ["body", "seleccion"]
+
+
 def test_crear_amistoso_rechaza_un_jugador_de_otro_club_y_hace_rollback(
     cliente,
 ):
@@ -264,7 +309,7 @@ def test_crear_amistoso_rechaza_un_jugador_de_otro_club_y_hace_rollback(
         db.close()
 
 
-def test_crear_amistoso_devuelve_422_si_tiene_menos_de_seis_jugadores(
+def test_crear_amistoso_devuelve_422_si_la_seleccion_es_invalida(
     cliente,
 ):
     club_creador_id, club_invitado_id = preparar_amistoso_valido()
@@ -285,13 +330,17 @@ def test_crear_amistoso_devuelve_422_si_tiene_menos_de_seis_jugadores(
         json={
             "id_creador": club_creador_id,
             "id_invitado": club_invitado_id,
+            "seleccion": {
+                "titulares": [],
+                "suplentes": [],
+            },
         },
         headers=headers_con_token(1),
     )
 
     assert respuesta.status_code == 422
     assert respuesta.json() == {
-        "detail": "El club creador debe tener al menos 6 jugadores"
+        "detail": "La selección debe tener exactamente 3 titulares"
     }
 
 
