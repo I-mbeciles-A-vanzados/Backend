@@ -24,7 +24,7 @@ from Src.partido.cerebro.contexto_ejecucion import (
 )
 
 # Las primitivas solo leen control y agility: no hace falta el tipo real Pacss.
-PACSS = SimpleNamespace(power=60, agility=60, control=100, speed=60, strength=60)  # alcance = 2
+PACSS = SimpleNamespace(power=60, agility=60, control=60, speed=60, strength=60)  # alcance = 2
 DIRECCIONES = ("adelante", "atrás", "arriba", "abajo")
 
 
