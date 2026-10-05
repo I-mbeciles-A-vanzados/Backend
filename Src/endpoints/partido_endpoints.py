@@ -1,13 +1,48 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
 from sqlalchemy.orm import Session
 
 from ..config.bd import get_db
 from ..config.security import obtener_id_usuario_actual, obtener_user_id_desde_token
-from ..schemas.partido_schemas import AmistosoResponse, CrearAmistosoRequest
-from ..services.partido_service import RequisitosAmistosoNoCumplidosError, crear_amistoso, AmistosoNoExisteError, rechazar_partido
+from ..schemas.partido_schemas import AmistosoResponse, CrearAmistosoRequest, UnirseAmistosoRequest
+from ..services.partido_service import (
+    AccesoAmistosoDenegadoError,
+    AmistosoNoDisponibleError,
+    RequisitosAmistosoNoCumplidosError,
+    crear_amistoso,
+    AmistosoNoExisteError,
+    rechazar_partido,
+    unirse_amistoso,
+)
 from ..ws.websocket_manager import websocket_manager
 
 router = APIRouter()
+
+
+@router.post("/amistoso/{partido_id}/unirse", status_code=status.HTTP_202_ACCEPTED)
+async def unirse_a_amistoso(partido_id: int, datos: UnirseAmistosoRequest,
+    background_tasks: BackgroundTasks,
+    usuario_id: int = Depends(obtener_id_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    try:
+        director = unirse_amistoso(partido_id, datos, usuario_id, db)
+    except AmistosoNoExisteError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error))
+    except AccesoAmistosoDenegadoError as error:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(error))
+    except AmistosoNoDisponibleError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
+    except RequisitosAmistosoNoCumplidosError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(error)
+        )
+
+    background_tasks.add_task(director.jugar)
+    return {
+        "amistoso_id": partido_id,
+        "estado": "INICIADO"
+    }
 
 @router.post("/amistoso/invitar", response_model=AmistosoResponse, status_code=status.HTTP_201_CREATED)
 async def invitar_amistoso(datos: CrearAmistosoRequest, usuario_id: int = Depends(obtener_id_usuario_actual), db: Session = Depends(get_db)):
