@@ -9,7 +9,7 @@ Reglas:
     de los ticks, repartidos parejo.
   - Si varios quieren la misma celda, entra el de más strength (empate: alterna por tick).
     Si hay alguien quieto en esa celda, nadie entra.
-  - patear: si puede_patear(), la pelota sale con velocidad = strength * fuerza / 1000
+  - patear: si puede_patear(), la pelota sale con velocidad = power * fuerza / 1000
     celdas por tick y pierde 1 celda/tick de velocidad hasta frenar. Tras patear,
     espera entre 1 y 10 ticks según agility antes de volver a patear.
   - La pelota en vuelo avanza celda por celda:
