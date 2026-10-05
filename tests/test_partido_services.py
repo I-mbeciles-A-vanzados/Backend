@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -8,9 +8,11 @@ from Src.schemas.partido_schemas import (
     CrearAmistosoRequest,
     JugadorSeleccionRequest,
     SeleccionClubRequest,
+    UnirseAmistosoRequest,
 )
 from Src.services.partido_service import (
     RequisitosAmistosoNoCumplidosError,
+    unirse_amistoso,
     crear_amistoso,
     AmistosoNoExisteError,
     rechazar_partido,
@@ -219,3 +221,47 @@ def test_rechazar_partido_falla_si_no_existe():
 
     db.delete.assert_not_called()
     db.commit.assert_not_called()
+
+
+def test_unirse_amistoso_guarda_la_seleccion_y_cambia_el_estado():
+    db = MagicMock()
+    club_invitado = SimpleNamespace(id_usuario=2)
+    partido = SimpleNamespace(
+        id=7,
+        estado="PENDIENTE",
+        club_creador_id=10,
+        club_invitado_id=20,
+        club_invitado=club_invitado,
+    )
+    datos = UnirseAmistosoRequest(
+        titulares=[
+            JugadorSeleccionRequest(
+                id_jugador=jugador_id,
+                id_comportamiento=1,
+            )
+            for jugador_id in (11, 12, 13)
+        ],
+        suplentes=[
+            JugadorSeleccionRequest(id_jugador=jugador_id)
+            for jugador_id in (14, 15, 16)
+        ],
+    )
+    reserva = MagicMock(rowcount=1)
+    director = MagicMock()
+    db.get.return_value = partido
+    db.execute.return_value = reserva
+
+    with patch(
+        "Src.services.partido_service._validar_seleccion"
+    ) as validar_mock, patch(
+        "Src.services.partido_service._crear_director",
+        return_value=director,
+    ) as crear_director_mock:
+        resultado = unirse_amistoso(7, datos, 2, db)
+
+    validar_mock.assert_called_once_with(datos, 20, 2, db)
+    assert db.add.call_count == 6
+    db.commit.assert_called_once()
+    db.refresh.assert_called_once_with(partido)
+    crear_director_mock.assert_called_once_with(partido, db)
+    assert resultado is director

@@ -11,6 +11,10 @@ class SeleccionClubRequest(BaseModel):
     suplentes: list[JugadorSeleccionRequest] = []
 
 
+class UnirseAmistosoRequest(SeleccionClubRequest):
+    pass
+
+
 class CrearAmistosoRequest(BaseModel):
     id_creador: int
     id_invitado: int

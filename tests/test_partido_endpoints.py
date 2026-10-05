@@ -5,11 +5,16 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import HTTPException
 
-from Src.endpoints.partido_endpoints import invitar_amistoso, rechazar_partido_amistoso
+from Src.endpoints.partido_endpoints import (
+    invitar_amistoso,
+    rechazar_partido_amistoso,
+    unirse_a_amistoso,
+)
 from Src.schemas.partido_schemas import (
     CrearAmistosoRequest,
     JugadorSeleccionRequest,
     SeleccionClubRequest,
+    UnirseAmistosoRequest,
 )
 from Src.services.partido_service import (
     RequisitosAmistosoNoCumplidosError,
@@ -54,9 +59,9 @@ def test_invitar_amistoso_devuelve_el_amistoso_y_notifica_al_invitado(
         "Src.endpoints.partido_endpoints.crear_amistoso",
         return_value=amistoso,
     ) as crear_amistoso_mock, patch(
-        "Src.endpoints.partido_endpoints.websocket_manager.enviar_a_usuario",
+        "Src.endpoints.partido_endpoints.websocket_manager.broadcast_a_club",
         new_callable=AsyncMock,
-    ) as enviar_a_usuario_mock:
+    ) as broadcast_a_club_mock:
         respuesta = asyncio.run(
             invitar_amistoso(
                 datos_amistoso,
@@ -71,8 +76,8 @@ def test_invitar_amistoso_devuelve_el_amistoso_y_notifica_al_invitado(
         db,
     )
 
-    enviar_a_usuario_mock.assert_awaited_once_with(
-        2,
+    broadcast_a_club_mock.assert_awaited_once_with(
+        20,
         {
             "evento": "amistoso.invitacion_creada",
             "amistoso": {
@@ -116,6 +121,56 @@ def test_invitar_amistoso_devuelve_422_si_no_se_cumplen_requisitos(
     assert error.value.detail == (
         "El club creador debe tener al menos 6 jugadores"
     )
+
+
+def test_unirse_amistoso_notifica_al_club_creador():
+    db = MagicMock()
+    partido = SimpleNamespace(
+        id=7,
+        tipo="AMISTOSO",
+        estado="INICIADO",
+        club_creador_id=10,
+        club_invitado_id=20,
+    )
+    director = SimpleNamespace(jugar=AsyncMock())
+    datos = UnirseAmistosoRequest(
+        titulares=[],
+        suplentes=[],
+    )
+    db.get.return_value = partido
+
+    with patch(
+        "Src.endpoints.partido_endpoints.unirse_amistoso",
+        return_value=director,
+    ) as unirse_mock, patch(
+        "Src.endpoints.partido_endpoints.websocket_manager.broadcast_a_club",
+        new_callable=AsyncMock,
+    ) as broadcast_mock:
+        respuesta = asyncio.run(
+            unirse_a_amistoso(
+                partido_id=7,
+                datos=datos,
+                background_tasks=MagicMock(),
+                usuario_id=2,
+                db=db,
+            )
+        )
+
+    unirse_mock.assert_called_once_with(7, datos, 2, db)
+    broadcast_mock.assert_awaited_once_with(
+        10,
+        {
+            "evento": "amistoso.aceptado",
+            "amistoso": {
+                "amistoso_id": 7,
+                "tipo": "AMISTOSO",
+                "estado": "INICIADO",
+                "club_creador_id": 10,
+                "club_invitado_id": 20,
+            },
+        },
+    )
+    assert respuesta == {"amistoso_id": 7, "estado": "INICIADO"}
 
 
 def test_rechazar_amistoso_notifica_solo_al_club_creador():
