@@ -70,6 +70,9 @@ class DirectorDelPartido:
         
         for _ in range(self._total_ticks_partido):
             await self.ejecutar_tick()
+        
+        if tick < self._total_ticks_partido - 1:
+            await asyncio.sleep(0.1)
 
         # mandar mensaje de finalizar partido
         msg_finalizar = crear_mensaje_partido_finalizado(self._estado)
