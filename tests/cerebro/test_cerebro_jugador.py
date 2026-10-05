@@ -25,10 +25,11 @@ def cargar(texto, id_comportamiento=1, nombre="t"):
     return cargar_comportamiento(texto, id_comportamiento, nombre, PRIMITIVAS)
 
 
-def percepcion(mi=(0, 0)):
+def percepcion(mi=(0, 0), pelota=(50, 25)):
     return MappingProxyType({
-        "mi_posicion": mi, "posicion_pelota": (50, 25), "posicion_companeros": (),
+        "mi_posicion": mi, "posicion_pelota": pelota, "posicion_companeros": (),
         "posicion_contrincantes": (), "mi_pacss": PACSS,
+        "puede_patear_por_recuperacion": True,
     })
 
 
@@ -43,7 +44,7 @@ def test_cada_jugador_usa_su_propio_comportamiento():
         2: cargar("def comportamiento():\n    patear_pelota(80, 'atrás')\n", 2, "patear"),
     })
     assert cerebro.decidir(1, percepcion(), CONSTANTES) == Intencion("mover", "adelante", 100)
-    assert cerebro.decidir(2, percepcion(), CONSTANTES) == Intencion("patear", "atrás", 80)
+    assert cerebro.decidir(2, percepcion(pelota=(1, 0)), CONSTANTES) == Intencion("patear", "atrás", 80)
 
 
 def test_le_entrega_al_comportamiento_la_percepcion_y_las_constantes_recibidas():
