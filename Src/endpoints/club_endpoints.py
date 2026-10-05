@@ -27,7 +27,7 @@ async def crear_club_endpoint(club: CrearClub, usuario: int = Depends(obtener_id
         raise HTTPException(status_code=409, detail='El club ingresado ya existe en el sistema')
 
     await websocket_manager.broadcast({
-        'tipo': 'nuevo_club',
+        'evento': 'nuevo_club',
         'datos': {
             'id': nuevo_club.id,
             'nombre_club': nuevo_club.nombre_club,
