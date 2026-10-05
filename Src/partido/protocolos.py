@@ -8,16 +8,6 @@ from typing import List, Mapping, Protocol, runtime_checkable
 
 from .modelos.estado_partido import EstadoPartido
 
-
-@runtime_checkable
-class IRelator(Protocol):
-    """Contrato para relatores o transmisores de eventos del partido."""
-
-    def publicar(self, estado: EstadoPartido) -> None:
-        """Publica o registra una foto del estado en el tick actual."""
-        ...
-
-
 @runtime_checkable
 class IMotorDeJuego(Protocol):
     """Contrato para el motor que resuelve la física y reglas del juego."""
