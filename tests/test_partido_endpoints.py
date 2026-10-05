@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import HTTPException
 
-from Src.endpoints.partido_endpoints import invitar_amistoso
+from Src.endpoints.partido_endpoints import invitar_amistoso, rechazar_partido_amistoso
 from Src.schemas.partido_schemas import (
     CrearAmistosoRequest,
     JugadorSeleccionRequest,
@@ -13,6 +13,8 @@ from Src.schemas.partido_schemas import (
 )
 from Src.services.partido_service import (
     RequisitosAmistosoNoCumplidosError,
+    AmistosoNoExisteError,
+    rechazar_partido,
 )
 
 
@@ -114,3 +116,68 @@ def test_invitar_amistoso_devuelve_422_si_no_se_cumplen_requisitos(
     assert error.value.detail == (
         "El club creador debe tener al menos 6 jugadores"
     )
+
+
+def test_rechazar_amistoso_notifica_solo_al_club_creador():
+    db = MagicMock()
+
+    datos_rechazo = {
+        "amistoso_id": 7,
+        "estado": "RECHAZADO",
+        "club_creador_id": 10,
+        "club_invitado_id": 20,
+    }
+
+    with patch(
+        "Src.endpoints.partido_endpoints.rechazar_partido", 
+        return_value=datos_rechazo,
+    ) as rechazar_mock, patch(
+        "Src.endpoints.partido_endpoints.websocket_manager.broadcast_a_club",
+        new_callable=AsyncMock,
+    ) as broadcast_mock:
+        respuesta = asyncio.run(
+            rechazar_partido_amistoso( 
+                partido_id=7,
+                usuario_id=2,
+                db=db,
+            )
+        )
+
+    rechazar_mock.assert_called_once_with(7, 2, db)
+
+    broadcast_mock.assert_awaited_once_with(
+        10,
+        {
+            "evento": "amistoso.rechazado",  
+            "amistoso": {
+                "amistoso_id": 7,
+                "estado": "RECHAZADO",
+                "club_creador_id": 10,
+                "club_invitado_id": 20,
+            },
+        },
+    )
+
+    assert respuesta == {
+        "amistoso_id": 7,
+        "estado": "rechazado",
+        "mensaje": "Invitación rechazada correctamente",
+    }
+
+
+def test_rechazar_amistoso_devuelve_404_si_no_existe():
+    with patch(
+        "Src.endpoints.partido_endpoints.rechazar_partido",  
+        side_effect=AmistosoNoExisteError("El partido amistoso no existe"),
+    ):
+        with pytest.raises(HTTPException) as error:
+            asyncio.run(
+                rechazar_partido_amistoso(  
+                    partido_id=999,
+                    usuario_id=2,
+                    db=MagicMock(),
+                )
+            )
+
+    assert error.value.status_code == 404
+    assert error.value.detail == "El partido amistoso no existe"
