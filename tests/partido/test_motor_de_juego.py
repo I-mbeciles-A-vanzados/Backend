@@ -7,6 +7,7 @@ from Src.partido.engine.motor_de_juego import (
     MotorDeJuego,
 )
 from Src.partido.modelos.cancha import Posicion
+from Src.partido.modelos.jugador_en_partido import Pacss, ticks_recuperacion_pateo
 
 
 IDS_TITULARES = (1, 2, 3, 11, 12, 13)
@@ -131,8 +132,57 @@ def test_resolver_una_patada_valida_mueve_la_pelota_y_actualiza_su_velocidad(
         intenciones({1: Intencion("patear", "adelante", 100)}),
     )
 
-    assert estado_partido.posicion_pelota == Posicion(29, 10)
-    assert estado_partido.movimiento_pelota == (1, 0, 8)
+    assert estado_partido.posicion_pelota == Posicion(25, 10)
+    assert estado_partido.movimiento_pelota == (1, 0, 4)
+
+
+def test_gana_la_patada_el_jugador_con_mas_power_no_mas_strength(estado_partido):
+    primero = estado_partido.jugador(1)
+    segundo = estado_partido.jugador(2)
+    primero._pacss = Pacss(power=100, agility=60, control=70, speed=80, strength=50)
+    segundo._pacss = Pacss(power=80, agility=60, control=70, speed=80, strength=100)
+    actuales = {1: Posicion(19, 10), 2: Posicion(20, 11)}
+    tiros = intenciones(
+        {
+            1: Intencion("patear", "adelante", 100),
+            2: Intencion("patear", "abajo", 100),
+        }
+    )
+
+    patada = MotorDeJuego._buscar_patada(estado_partido, tiros, actuales)
+
+    assert patada == (1, 1, 0, 10)
+
+
+@pytest.mark.parametrize(
+    ("agility", "esperado"),
+    [(20, 10), (60, 6), (100, 1)],
+)
+def test_recuperacion_de_patada_depende_de_agility(agility, esperado):
+    assert ticks_recuperacion_pateo(agility) == esperado
+
+
+def test_motor_bloquea_otra_patada_hasta_terminar_la_recuperacion(estado_partido):
+    jugador = estado_partido.jugador(1)
+    jugador.mover_a((19, 10))
+    estado_partido.mover_pelota((20, 10))
+    intento = intenciones({1: Intencion("patear", "adelante", 100)})
+    motor = MotorDeJuego()
+
+    motor.resolver(estado_partido, intento)
+
+    for _ in range(5):
+        estado_partido.avanzar_tick()
+        estado_partido.mover_pelota((20, 10))
+        estado_partido.fijar_movimiento_pelota(0, 0, 0)
+        motor.resolver(estado_partido, intento)
+        assert estado_partido.movimiento_pelota == (0, 0, 0)
+
+    estado_partido.avanzar_tick()
+    estado_partido.mover_pelota((20, 10))
+    motor.resolver(estado_partido, intento)
+
+    assert estado_partido.movimiento_pelota == (1, 0, 4)
 
 
 @pytest.mark.parametrize(

@@ -23,6 +23,7 @@ def correr(cargado):
     percepcion = MappingProxyType({
         "mi_posicion": (0, 0), "posicion_pelota": (5, 5), "posicion_companeros": (),
         "posicion_contrincantes": (), "mi_pacss": PACSS,
+        "puede_patear_por_recuperacion": True,
     })
     return cargado.ejecutar(ContextoDeEjecucion(percepcion, MappingProxyType({})))
 

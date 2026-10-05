@@ -41,9 +41,10 @@ def test_percepcion_de_no_expone_comportamientos(estado_partido):
         "posicion_companeros",
         "posicion_contrincantes",
         "mi_pacss",
+        "puede_patear_por_recuperacion",
     }
 
-    assert len(percepcion) == 5
+    assert len(percepcion) == 6
     assert all("comportamiento" not in clave for clave in percepcion)
 
 
