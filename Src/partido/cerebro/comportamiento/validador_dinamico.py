@@ -37,7 +37,7 @@ from dataclasses import asdict
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from .cargador import cargar_comportamiento
-from .ejecutar_comportamiento import ContextoDeEjecucion
+from ..contexto_ejecucion import ContextoDeEjecucion
 from .errores_de_comportamiento import (
     ErrorDeCargaDeComportamiento,
     ErrorDeEjecucionDeComportamiento,
