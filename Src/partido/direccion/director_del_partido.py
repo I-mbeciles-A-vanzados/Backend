@@ -16,7 +16,8 @@ from typing import Mapping
 from ..engine.motor_de_juego import Gol
 from ..cerebro.percepcion import constantes_de, percepcion_de
 from ..modelos.estado_partido import EstadoPartido
-from ..protocolos import ICerebro, IMotorDeJuego
+from ..cerebro.cerebro_jugador import CerebroLocal
+from ..engine.motor_de_juego import MotorDeJuego
 from ...ws.websocket_partido_mensajes import (
     crear_mensaje_gol,
     crear_mensaje_inicio_partido,
@@ -30,8 +31,8 @@ class DirectorDelPartido:
     def __init__(
         self,
         estado: EstadoPartido,
-        cerebro: ICerebro,
-        motor: IMotorDeJuego,
+        cerebro: CerebroLocal,
+        motor: MotorDeJuego,
         total_ticks_partido: int,
         posicion_pelota_saque,
         posiciones_jugadores_saque: Mapping[int, object],
