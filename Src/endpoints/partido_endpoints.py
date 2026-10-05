@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from ..config.bd import get_db
 from ..config.security import obtener_id_usuario_actual, obtener_user_id_desde_token
 from ..schemas.partido_schemas import AmistosoResponse, CrearAmistosoRequest
-from ..services.partido_service import RequisitosAmistosoNoCumplidosError, crear_amistoso
+from ..services.partido_service import RequisitosAmistosoNoCumplidosError, crear_amistoso, AmistosoNoExisteError, rechazar_partido
 from ..ws.websocket_manager import websocket_manager
 
 router = APIRouter()
@@ -39,4 +39,32 @@ async def invitar_amistoso(datos: CrearAmistosoRequest, usuario_id: int = Depend
         "estado": amistoso.estado,
         "club_creador_id": amistoso.club_creador_id,
         "club_invitado_id": amistoso.club_invitado_id,
+    }
+
+
+@router.delete("/amistoso/{partido_id}/rechazar", status_code=status.HTTP_200_OK)
+async def rechazar_partido_amistoso(partido_id: int, usuario_id: int = Depends(obtener_id_usuario_actual), db: Session = Depends(get_db)):
+    try: 
+        datos_rechazo = rechazar_partido(partido_id, usuario_id, db)
+    except AmistosoNoExisteError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        )
+    await websocket_manager.broadcast_a_club(
+        datos_rechazo["club_creador_id"],
+        {
+            "evento": "amistoso.rechazado",
+            "amistoso": {
+                "amistoso_id": datos_rechazo["amistoso_id"],
+                "estado": datos_rechazo["estado"],
+                "club_creador_id": datos_rechazo["club_creador_id"],
+                "club_invitado_id": datos_rechazo["club_invitado_id"],
+            },
+        },
+    )
+    return {
+        "amistoso_id": datos_rechazo["amistoso_id"],
+        "estado": "rechazado",
+        "mensaje": "Invitación rechazada correctamente",
     }
