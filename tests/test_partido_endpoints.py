@@ -17,8 +17,6 @@ from Src.schemas.partido_schemas import (
     UnirseAmistosoRequest,
 )
 from Src.services.partido_service import (
-    AccesoAmistosoDenegadoError,
-    AmistosoNoDisponibleError,
     RequisitosAmistosoNoCumplidosError,
     AmistosoNoExisteError,
     rechazar_partido,
