@@ -15,7 +15,7 @@ async def invitar_amistoso(datos: CrearAmistosoRequest, usuario_id: int = Depend
         amistoso = crear_amistoso(datos, usuario_id, db)
     except RequisitosAmistosoNoCumplidosError as error:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(error),
         )
 
