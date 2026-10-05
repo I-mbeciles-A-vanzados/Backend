@@ -7,7 +7,7 @@ from Src.config.security import crear_token_de_acceso
 from Src.models.club import Club
 from Src.models.comportamiento import Comportamiento
 from Src.models.jugador import Jugador
-from Src.models.partido import Partido
+from Src.models.partido import Partido, SeleccionPartido
 
 
 @pytest.fixture(autouse=True)
@@ -15,6 +15,7 @@ def limpiar_datos():
     db = SessionLocal()
 
     try:
+        db.query(SeleccionPartido).delete()
         db.query(Partido).delete()
         db.query(Jugador).delete()
         db.query(Comportamiento).delete()
@@ -28,6 +29,7 @@ def limpiar_datos():
     db = SessionLocal()
 
     try:
+        db.query(SeleccionPartido).delete()
         db.query(Partido).delete()
         db.query(Jugador).delete()
         db.query(Comportamiento).delete()
@@ -110,6 +112,34 @@ def preparar_amistoso_valido():
         db.close()
 
 
+def seleccion_valida(club_id):
+    db = SessionLocal()
+
+    try:
+        jugadores = db.query(Jugador).filter(
+            Jugador.id_club == club_id
+        ).order_by(Jugador.id).all()
+        comportamiento_id = db.query(Comportamiento).filter(
+            Comportamiento.id_usuario == 1
+        ).one().id
+
+        return {
+            "titulares": [
+                {
+                    "id_jugador": jugador.id,
+                    "id_comportamiento": comportamiento_id,
+                }
+                for jugador in jugadores[:3]
+            ],
+            "suplentes": [
+                {"id_jugador": jugador.id}
+                for jugador in jugadores[3:6]
+            ],
+        }
+    finally:
+        db.close()
+
+
 def test_crear_amistoso_persiste_y_devuelve_201(cliente):
     club_creador_id, club_invitado_id = preparar_amistoso_valido()
 
@@ -118,6 +148,7 @@ def test_crear_amistoso_persiste_y_devuelve_201(cliente):
         json={
             "id_creador": club_creador_id,
             "id_invitado": club_invitado_id,
+            "seleccion": seleccion_valida(club_creador_id),
         },
         headers=headers_con_token(1),
     )
@@ -142,7 +173,143 @@ def test_crear_amistoso_persiste_y_devuelve_201(cliente):
         db.close()
 
 
-def test_crear_amistoso_devuelve_422_si_tiene_menos_de_seis_jugadores(
+def test_crear_amistoso_persiste_la_seleccion_del_club_creador(cliente):
+    club_creador_id, club_invitado_id = preparar_amistoso_valido()
+
+    db = SessionLocal()
+    try:
+        jugadores = db.query(Jugador).filter(
+            Jugador.id_club == club_creador_id
+        ).order_by(Jugador.id).all()
+        comportamiento = db.query(Comportamiento).filter(
+            Comportamiento.id_usuario == 1
+        ).one()
+        ids_jugadores = [jugador.id for jugador in jugadores]
+        comportamiento_id = comportamiento.id
+    finally:
+        db.close()
+
+    respuesta = cliente.post(
+        "/amistoso/invitar",
+        json={
+            "id_creador": club_creador_id,
+            "id_invitado": club_invitado_id,
+            "seleccion": {
+                "titulares": [
+                    {
+                        "id_jugador": jugador_id,
+                        "id_comportamiento": comportamiento_id,
+                    }
+                    for jugador_id in ids_jugadores[:3]
+                ],
+                "suplentes": [
+                    {"id_jugador": jugador_id}
+                    for jugador_id in ids_jugadores[3:]
+                ],
+            },
+        },
+        headers=headers_con_token(1),
+    )
+
+    assert respuesta.status_code == 201
+
+    db = SessionLocal()
+    try:
+        seleccion = db.query(SeleccionPartido).filter(
+            SeleccionPartido.partido_id == respuesta.json()["amistoso_id"]
+        ).order_by(SeleccionPartido.jugador_id).all()
+
+        assert len(seleccion) == 6
+        assert sum(registro.es_titular for registro in seleccion) == 3
+        assert {
+            registro.id_comportamiento
+            for registro in seleccion
+            if registro.es_titular
+        } == {comportamiento_id}
+        assert all(
+            registro.id_comportamiento is None
+            for registro in seleccion
+            if not registro.es_titular
+        )
+    finally:
+        db.close()
+
+
+def test_crear_amistoso_rechaza_la_peticion_sin_seleccion(cliente):
+    club_creador_id, club_invitado_id = preparar_amistoso_valido()
+
+    respuesta = cliente.post(
+        "/amistoso/invitar",
+        json={
+            "id_creador": club_creador_id,
+            "id_invitado": club_invitado_id,
+        },
+        headers=headers_con_token(1),
+    )
+
+    assert respuesta.status_code == 422
+    assert respuesta.json()["detail"][0]["loc"] == ["body", "seleccion"]
+
+
+def test_crear_amistoso_rechaza_un_jugador_de_otro_club_y_hace_rollback(
+    cliente,
+):
+    club_creador_id, club_invitado_id = preparar_amistoso_valido()
+
+    db = SessionLocal()
+    try:
+        jugador_invitado = crear_jugador(club_invitado_id, 99)
+        db.add(jugador_invitado)
+        db.commit()
+        db.refresh(jugador_invitado)
+
+        jugadores_creador = db.query(Jugador).filter(
+            Jugador.id_club == club_creador_id
+        ).order_by(Jugador.id).all()
+        comportamiento_id = db.query(Comportamiento).filter(
+            Comportamiento.id_usuario == 1
+        ).one().id
+        ids_jugadores = [jugador.id for jugador in jugadores_creador]
+        jugador_invitado_id = jugador_invitado.id
+    finally:
+        db.close()
+
+    respuesta = cliente.post(
+        "/amistoso/invitar",
+        json={
+            "id_creador": club_creador_id,
+            "id_invitado": club_invitado_id,
+            "seleccion": {
+                "titulares": [
+                    {
+                        "id_jugador": jugador_id,
+                        "id_comportamiento": comportamiento_id,
+                    }
+                    for jugador_id in ids_jugadores[:3]
+                ],
+                "suplentes": [
+                    {"id_jugador": jugador_id}
+                    for jugador_id in ids_jugadores[3:5]
+                ] + [{"id_jugador": jugador_invitado_id}],
+            },
+        },
+        headers=headers_con_token(1),
+    )
+
+    assert respuesta.status_code == 422
+    assert respuesta.json() == {
+        "detail": "Todos los jugadores deben pertenecer al club creador"
+    }
+
+    db = SessionLocal()
+    try:
+        assert db.query(Partido).count() == 0
+        assert db.query(SeleccionPartido).count() == 0
+    finally:
+        db.close()
+
+
+def test_crear_amistoso_devuelve_422_si_la_seleccion_es_invalida(
     cliente,
 ):
     club_creador_id, club_invitado_id = preparar_amistoso_valido()
@@ -163,13 +330,17 @@ def test_crear_amistoso_devuelve_422_si_tiene_menos_de_seis_jugadores(
         json={
             "id_creador": club_creador_id,
             "id_invitado": club_invitado_id,
+            "seleccion": {
+                "titulares": [],
+                "suplentes": [],
+            },
         },
         headers=headers_con_token(1),
     )
 
     assert respuesta.status_code == 422
     assert respuesta.json() == {
-        "detail": "El club creador debe tener al menos 6 jugadores"
+        "detail": "La selección debe tener exactamente 3 titulares"
     }
 
 
@@ -181,6 +352,7 @@ def test_rechazar_amistoso_elimina_el_partido_y_devuelve_200(cliente):
         json={
             "id_creador": club_creador_id,
             "id_invitado": club_invitado_id,
+            "seleccion": seleccion_valida(club_creador_id),
         },
         headers=headers_con_token(1),
     )
