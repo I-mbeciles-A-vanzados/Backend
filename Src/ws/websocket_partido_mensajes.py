@@ -46,8 +46,8 @@ def crear_mensaje_tick(estado: EstadoPartido) -> dict:
         "pelota": tuple(estado.posicion_pelota),
     }
 
-def crear_mensaje_gol(estado: EstadoPartido, id_jugador: int) -> dict:
-    equipo = estado.equipo_de(id_jugador)
+def crear_mensaje_gol(estado: EstadoPartido, id_club: int) -> dict:
+    equipo = estado.equipo(id_club)
 
     return {
         "evento": "gol",
