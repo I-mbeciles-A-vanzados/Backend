@@ -137,6 +137,7 @@ def test_resolver_una_patada_valida_mueve_la_pelota_y_actualiza_su_velocidad(
 
 
 def test_gana_la_patada_el_jugador_con_mas_power_no_mas_strength(estado_partido):
+    estado_partido.mover_pelota((20, 10))
     primero = estado_partido.jugador(1)
     segundo = estado_partido.jugador(2)
     primero._pacss = Pacss(power=100, agility=60, control=70, speed=80, strength=50)

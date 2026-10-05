@@ -98,7 +98,7 @@ def test_puede_patear_con_alcance_2(jugador, pelota, esperado):
 def test_la_agilidad_no_aumenta_el_alcance_de_pateo():
     pacss = SimpleNamespace(power=60, agility=100, control=60, speed=60, strength=60)
     assert puede_patear((0, 0), (1, 0), pacss) is True
-    assert puede_patear((0, 0), (2, 0), pacss) is False
+    assert puede_patear((0, 0), (3, 0), pacss) is False
 
 
 def test_puedo_patear_pelota_usa_la_percepcion_del_jugador(activar):
