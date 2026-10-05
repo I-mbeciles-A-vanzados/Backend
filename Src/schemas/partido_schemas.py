@@ -1,8 +1,20 @@
 from pydantic import BaseModel
 
+
+class JugadorSeleccionRequest(BaseModel):
+    id_jugador: int
+    id_comportamiento: int | None = None
+
+
+class SeleccionClubRequest(BaseModel):
+    titulares: list[JugadorSeleccionRequest] = []
+    suplentes: list[JugadorSeleccionRequest] = []
+
+
 class CrearAmistosoRequest(BaseModel):
     id_creador: int
     id_invitado: int
+    seleccion: SeleccionClubRequest | None = None
 
 class AmistosoResponse(BaseModel):
     amistoso_id: int
