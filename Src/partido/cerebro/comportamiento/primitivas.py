@@ -46,10 +46,7 @@ def obtener_posicion_mediocampo(): return _constantes()["POSICION_MEDIOCAMPO"]
 
 # --- Acción (sin ejecutar) ------------------------------------------------
 def moverse_hacia(direccion, speed): _registrar("mover", direccion, speed)
-def patear_pelota(fuerza, direccion):
-    if not puedo_patear_pelota():
-        return
-    _registrar("patear", direccion, fuerza)
+def patear_pelota(fuerza, direccion): _registrar("patear", direccion, fuerza)
 
 
 PRIMITIVAS = {
