@@ -10,7 +10,8 @@ Reglas:
   - Si varios quieren la misma celda, entra el de más strength (empate: alterna por tick).
     Si hay alguien quieto en esa celda, nadie entra.
   - patear: si puede_patear(), la pelota sale con velocidad = strength * fuerza / 1000
-    celdas por tick y pierde 1 celda/tick de velocidad hasta frenar.
+    celdas por tick y pierde 1 celda/tick de velocidad hasta frenar. Tras patear,
+    espera entre 1 y 10 ticks según agility antes de volver a patear.
   - La pelota en vuelo avanza celda por celda:
       * LIBRE: avanza.
       * PARED (borde de la cancha o un jugador): NO entra a la celda, invierte su
@@ -60,8 +61,10 @@ class MotorDeJuego:
 
         pelota, movimiento = estado.posicion_pelota, estado.movimiento_pelota
         if patada:
-            movimiento = patada
+            id_pateador, dx, dy, velocidad = patada
+            movimiento = (dx, dy, velocidad)
         else:
+            id_pateador = None
             conductor = self._conductor(estado, actuales, destinos)
             if conductor is not None:  # la toma un jugador: queda quieta junto a él
                 pelota, movimiento = destinos[conductor], (0, 0, 0)
@@ -69,24 +72,29 @@ class MotorDeJuego:
 
         estado.reposicionar(pelota, destinos)  # valida todo y aplica junto
         estado.fijar_movimiento_pelota(*movimiento)
+        if id_pateador is not None:
+            estado.jugador(id_pateador).registrar_patada(estado.tick_actual)
         return self._detectar_goles(estado)
 
     # ---- Patadas (se evalúan con las posiciones del INICIO del tick) -------
     @staticmethod
-    def _buscar_patada(estado, intenciones, actuales) -> Optional[Tuple[int, int, int]]:
+    def _buscar_patada(
+        estado, intenciones, actuales
+    ) -> Optional[Tuple[int, int, int, int]]:
         # determinar si hay o no jugadores con intencion de patear
         pelota = estado.posicion_pelota
         pateadores = [
             i for i, it in intenciones.items()
             if it.tipo == "patear" and it.detalle in PASOS
+            and estado.jugador(i).puede_patear_en_tick(estado.tick_actual)
             and puede_patear(actuales[i], pelota, estado.jugador(i).pacss)
         ]
         if not pateadores: 
             return None
-        i = min(pateadores, key=lambda j: (-estado.jugador(j).pacss.strength, j)) #elegir jugador pateador
+        i = min(pateadores, key=lambda j: (-estado.jugador(j).pacss.power, j)) #elegir jugador pateador
         dx, dy = PASOS[intenciones[i].detalle] # calcula la direccion de la pelota
-        velocidad = max(1, estado.jugador(i).pacss.strength * intenciones[i].porcentaje // 1000)
-        return (dx, dy, velocidad)
+        velocidad = max(1, estado.jugador(i).pacss.power * intenciones[i].porcentaje // 1000)
+        return (i, dx, dy, velocidad)
 
     # ---- Movimiento de jugadores -------------------------------------------
     def _calcular_destinos(self, estado, intenciones, actuales) -> Dict[int, Posicion]:
