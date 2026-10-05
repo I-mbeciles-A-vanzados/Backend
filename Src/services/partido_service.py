@@ -10,6 +10,8 @@ from ..schemas.partido_schemas import CrearAmistosoRequest
 class RequisitosAmistosoNoCumplidosError(Exception):
     pass
 
+class AmistosoNoExisteError(Exception):
+    pass
 
 def crear_amistoso(datos: CrearAmistosoRequest, usuario_id: int, db: Session) -> Partido:
     club_creador = db.get(Club, datos.id_creador)
@@ -81,3 +83,26 @@ def crear_amistoso(datos: CrearAmistosoRequest, usuario_id: int, db: Session) ->
     db.refresh(amistoso)
 
     return amistoso
+
+def rechazar_partido(partido_id: int, usuario_id: int, db: Session) -> dict:
+    partido = db.get(Partido, partido_id)
+
+    if partido is None:
+        raise AmistosoNoExisteError("El amistoso no existe")
+
+    if partido.club_invitado.id_usuario != usuario_id:
+        raise AmistosoNoExisteError(
+            "No tienes acceso a este partido amistoso"
+        )
+
+    datos_notificacion = {
+        "amistoso_id": partido.id,                 
+        "estado": "RECHAZADO",
+        "club_creador_id": partido.club_creador_id,
+        "club_invitado_id": partido.club_invitado_id,
+    }
+
+    db.delete(partido)
+    db.commit()
+
+    return datos_notificacion
