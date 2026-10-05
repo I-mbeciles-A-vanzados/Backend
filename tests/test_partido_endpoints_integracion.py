@@ -173,3 +173,32 @@ def test_crear_amistoso_devuelve_422_si_tiene_menos_de_seis_jugadores(
     }
 
 
+def test_rechazar_amistoso_elimina_el_partido_y_devuelve_200(cliente):
+    club_creador_id, club_invitado_id = preparar_amistoso_valido()
+    
+    respuesta_crear = cliente.post(
+        "/amistoso/invitar",
+        json={
+            "id_creador": club_creador_id,
+            "id_invitado": club_invitado_id,
+        },
+        headers=headers_con_token(1),
+    )
+    assert respuesta_crear.status_code == 201
+    amistoso_id = respuesta_crear.json()["amistoso_id"]
+    
+    respuesta_rechazar = cliente.delete(
+        f"/amistoso/{amistoso_id}/rechazar",
+        headers=headers_con_token(2),
+    )
+    
+    assert respuesta_rechazar.status_code == 200
+    assert respuesta_rechazar.json()["amistoso_id"] == amistoso_id
+    assert respuesta_rechazar.json()["mensaje"] == "Invitación rechazada correctamente"
+    
+    db = SessionLocal()
+    try:
+        partido = db.query(Partido).filter(Partido.id == amistoso_id).first()
+        assert partido is None  # ← Eliminado
+    finally:
+        db.close()
