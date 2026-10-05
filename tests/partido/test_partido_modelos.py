@@ -91,9 +91,10 @@ def test_equipo_conserva_jugadores_arcos_y_goles():
 def test_estado_consulta_y_actualiza_el_partido():
     equipo_1 = crear_equipo(1, 0, lado_izquierdo=True)
     equipo_2 = crear_equipo(2, 10, lado_izquierdo=False)
-    estado = EstadoPartido(equipo_1, equipo_2, Cancha.mediocampo)
+    estado = EstadoPartido(equipo_1, equipo_2, Cancha.mediocampo, partido_id=42)
 
     assert estado.posicion_pelota == Cancha.mediocampo
+    assert estado.partido_id == 42
     assert estado.tick_actual == 0
     assert estado.equipo(1) is equipo_1
     assert estado.rival_de(1) is equipo_2
@@ -114,11 +115,22 @@ def test_estado_consulta_y_actualiza_el_partido():
     assert "EstadoPartido(tick=1" in repr(estado)
 
 
+def test_estado_conserva_el_id_del_partido():
+    estado = EstadoPartido(
+        crear_equipo(1, 0, lado_izquierdo=True),
+        crear_equipo(2, 10, lado_izquierdo=False),
+        Cancha.mediocampo,
+        partido_id=42,
+    )
+
+    assert estado.partido_id == 42
+
+
 def test_estado_rechaza_clubes_iguales_y_jugadores_repetidos():
     equipo_1 = crear_equipo(1, 0, lado_izquierdo=True)
     equipo_mismo_club = crear_equipo(1, 10, lado_izquierdo=False)
     with pytest.raises(ValueError):
-        EstadoPartido(equipo_1, equipo_mismo_club, (50, 25))
+        EstadoPartido(equipo_1, equipo_mismo_club, (50, 25), partido_id=42)
 
     equipo_con_ids_repetidos = EquipoEnPartido(
         2,
@@ -127,4 +139,14 @@ def test_estado_rechaza_clubes_iguales_y_jugadores_repetidos():
         Cancha.arco_izquierdo,
     )
     with pytest.raises(ValueError):
-        EstadoPartido(equipo_1, equipo_con_ids_repetidos, (50, 25))
+        EstadoPartido(equipo_1, equipo_con_ids_repetidos, (50, 25), partido_id=42)
+
+
+def test_estado_rechaza_un_id_de_partido_nulo():
+    with pytest.raises(ValueError, match="partido_id es obligatorio"):
+        EstadoPartido(
+            crear_equipo(1, 0, lado_izquierdo=True),
+            crear_equipo(2, 10, lado_izquierdo=False),
+            Cancha.mediocampo,
+            partido_id=None,
+        )
