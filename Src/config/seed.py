@@ -26,13 +26,13 @@ def cargar_comportamientos_default(db: Session) -> None:
     for nombre, codigo in COMPORTAMIENTOS_DEFAULT:
         existente = (
             db.query(Comportamiento)
-            .filter(Comportamiento.id_usuario.is_(None), Comportamiento.nombre == nombre)
+            .filter(Comportamiento.id_usuario == 0, Comportamiento.nombre == nombre)
             .first()
         )
         if existente:
             existente.codigo = codigo.strip()
         else:
-            db.add(Comportamiento(id_usuario=None, nombre=nombre, codigo=codigo.strip()))
+            db.add(Comportamiento(id_usuario=0, nombre=nombre, codigo=codigo.strip()))
     db.commit()
 
 
@@ -45,4 +45,5 @@ def crear_comportamientos_por_default() -> None:
 
 
 def ejecutar_seed() -> None:
+    crear_usuario_sistema()
     crear_comportamientos_por_default()

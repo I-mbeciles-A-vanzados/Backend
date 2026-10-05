@@ -5,12 +5,12 @@ class Comportamiento(Base):
     __tablename__ = "comportamientos"
 
     id = Column(Integer, primary_key=True, unique=True, nullable=False)
-    id_usuario = Column(Integer, ForeignKey("usuarios.id"), nullable=True, default=None)
+    id_usuario = Column(Integer, ForeignKey("usuarios.id"), nullable=False, default=None)
     nombre = Column(String(100), nullable=False)
     codigo = Column(String, nullable=False)
 
 
-# los defaults no pertenecen a ningún usuario => id_usuario = None
+# los defaults pertenecen al usuario sistema => id_usuario = 0
     @property
     def es_default(self) -> bool:
-        return self.id_usuario is None
+        return self.id_usuario == 0

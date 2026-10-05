@@ -18,13 +18,20 @@ def db():
     engine = create_engine("sqlite://")         
     Base.metadata.create_all(engine)
     sesion = sessionmaker(bind=engine)()
+    sesion.add(Usuario(
+    id=0,
+    nombre="Sistema",
+    email="default@system",
+    hash_contrasena="system",
+    ))
+    sesion.commit()
     yield sesion
     sesion.close()
     engine.dispose()
 
 
 def defaults(db):
-    return db.query(Comportamiento).filter(Comportamiento.id_usuario.is_(None)).all()
+    return db.query(Comportamiento).filter(Comportamiento.id_usuario == 0).all()
 
 
 def test_el_seed_inserta_todos_los_comportamientos_default(db):
