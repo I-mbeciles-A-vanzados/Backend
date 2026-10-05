@@ -3,7 +3,7 @@ from unittest.mock import MagicMock, patch
 from fastapi import HTTPException
 from types import SimpleNamespace
 
-from Src.endpoints.usuario_endpoints import registrar, login
+from Src.endpoints.usuario_endpoints import obtener_mis_comportamientos, registrar, login
 from Src.services.usuario_services import (
     DatosUsuarioInvalidosError,
     UsuarioExistenteError,
@@ -107,3 +107,32 @@ def test_login_devuelve_400_si_las_credenciales_son_invalidas(usuario_login):
     assert error.value.status_code == 400
     assert error.value.detail == "Email o contraseña incorrecta."
 
+
+def test_obtener_mis_comportamientos_devuelve_los_comportamientos_del_usuario():
+    db = MagicMock()
+
+    comportamientos = [
+        SimpleNamespace(
+            id=1,
+            nombre="Ir al arco",
+            codigo="def comportamiento(): pass",
+        )
+    ]
+
+    with patch(
+        "Src.endpoints.usuario_endpoints.obtener_comportamientos_disponibles",
+        return_value=comportamientos,
+    ) as obtener_comportamientos_mock:
+        respuesta = obtener_mis_comportamientos(usuario_id=7, db=db)
+
+    obtener_comportamientos_mock.assert_called_once_with(7, db)
+
+    assert respuesta == {
+        "comportamientos": [
+            {
+                "comportamiento_id": 1,
+                "nombre": "Ir al arco",
+                "codigo": "def comportamiento(): pass",
+            }
+        ]
+    }

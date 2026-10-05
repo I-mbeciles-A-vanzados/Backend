@@ -3,7 +3,11 @@ from fastapi.testclient import TestClient
 
 from Src.app import app
 from Src.config.bd import SessionLocal
+from Src.config.security import crear_token_de_acceso
 from Src.models.usuario import Usuario
+from Src.config.comportamientos_default import COMPORTAMIENTOS_DEFAULT
+from Src.models.comportamiento import Comportamiento
+from Src.config.seed import cargar_comportamientos_default
 
 
 @pytest.fixture(autouse=True)
@@ -28,6 +32,18 @@ def limpiar_usuarios():
 @pytest.fixture
 def cliente():
     return TestClient(app)
+
+
+@pytest.fixture
+def cliente_autenticado():
+    token = crear_token_de_acceso(1, "usuario1@prueba.com")
+
+    return TestClient(
+        app,
+        headers={
+            "Authorization": f"Bearer {token}",
+        },
+    )
 
 
 def test_registrarse_crea_un_usuario_y_devuelve_201(cliente):
@@ -121,3 +137,72 @@ def test_login_devuelve_400_si_la_contrasena_es_incorrecta(cliente):
 
     assert respuesta.status_code == 400
     assert respuesta.json() == {"detail": "Email o contraseña incorrecta."}
+
+
+def test_obtener_comportamientos_devuelve_los_tres_defaults_si_el_usuario_no_tiene_propios(
+    cliente_autenticado,
+):
+    db = SessionLocal()
+
+    try:
+        cargar_comportamientos_default(db)
+    finally:
+        db.close()
+
+    respuesta = cliente_autenticado.get("/usuario/comportamientos")
+
+    assert respuesta.status_code == 200
+
+    cuerpo = respuesta.json()
+
+    assert "comportamientos" in cuerpo
+    assert len(cuerpo["comportamientos"]) == 3
+
+    assert [
+        comportamiento["nombre"]
+        for comportamiento in cuerpo["comportamientos"]
+    ] == [
+        nombre
+        for nombre, _ in COMPORTAMIENTOS_DEFAULT
+    ]
+
+    for comportamiento in cuerpo["comportamientos"]:
+        assert set(comportamiento) == {
+            "comportamiento_id",
+            "nombre",
+            "codigo",
+        }
+        assert isinstance(comportamiento["comportamiento_id"], int)
+        assert isinstance(comportamiento["nombre"], str)
+        assert isinstance(comportamiento["codigo"], str)
+
+
+def test_obtener_comportamientos_devuelve_los_propios_si_el_usuario_tiene(
+    cliente_autenticado,
+):
+    db = SessionLocal()
+
+    propio = Comportamiento(
+        id_usuario=1,
+        nombre="Comportamiento propio",
+        codigo="def comportamiento(): pass",
+    )
+
+    db.add(propio)
+    db.commit()
+    db.refresh(propio)
+    propio_id = propio.id
+    db.close()
+
+    respuesta = cliente_autenticado.get("/usuario/comportamientos")
+
+    assert respuesta.status_code == 200
+    assert respuesta.json() == {
+        "comportamientos": [
+            {
+                "comportamiento_id": propio_id,
+                "nombre": "Comportamiento propio",
+                "codigo": "def comportamiento(): pass",
+            }
+        ]
+    }
