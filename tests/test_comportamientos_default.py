@@ -35,6 +35,7 @@ def decidir(nombre, mi=(10, 10), pelota=(50, 25), companeros=((5, 5), (6, 6)),
         "posicion_companeros": companeros,
         "posicion_contrincantes": contrincantes,
         "mi_pacss": PACSS,
+        "puede_patear_por_recuperacion": True,
     })
     cargado = cargar_comportamiento(CODIGOS[nombre], 1, nombre, PRIMITIVAS)
     return cargado.ejecutar(ContextoDeEjecucion(percepcion, constantes))

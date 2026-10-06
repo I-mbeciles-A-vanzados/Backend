@@ -40,6 +40,7 @@ def percepcion_de(estado: EstadoPartido, id_jugador: int) -> Mapping:
             "posicion_companeros"    tupla con las Posicion de sus 2 compañeros titulares
             "posicion_contrincantes" tupla con las Posicion de los 3 titulares rivales
             "mi_pacss"               sus habilidades (Pacss, inmutable)
+            "puede_patear_por_recuperacion" si ya terminó su enfriamiento de patada
           No incluye los comportamientos de nadie (el rival no debe verlos).
           Los cambios posteriores del estado NO alteran lo ya devuelto.
           Si la PRE falla, lanza ValueError.
@@ -61,6 +62,9 @@ def percepcion_de(estado: EstadoPartido, id_jugador: int) -> Mapping:
             contrincante.posicion_tick for contrincante in rival.titulares
         ),
         "mi_pacss": jugador.pacss,
+        "puede_patear_por_recuperacion": jugador.puede_patear_en_tick(
+            estado.tick_actual
+        ),
     }
     return MappingProxyType(datos)
 

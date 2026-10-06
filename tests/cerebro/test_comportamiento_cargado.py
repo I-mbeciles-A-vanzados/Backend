@@ -26,6 +26,7 @@ def contexto(mi=(0, 0), constantes=None):
     percepcion = MappingProxyType({
         "mi_posicion": mi, "posicion_pelota": (50, 25), "posicion_companeros": (),
         "posicion_contrincantes": (), "mi_pacss": PACSS,
+        "puede_patear_por_recuperacion": True,
     })
     return ContextoDeEjecucion(percepcion, MappingProxyType(constantes or {}))
 

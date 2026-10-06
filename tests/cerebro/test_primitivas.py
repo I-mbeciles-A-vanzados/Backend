@@ -35,6 +35,7 @@ def percepcion(**cambios):
         "posicion_companeros": ((5, 5), (15, 15)),
         "posicion_contrincantes": ((80, 5), (80, 25), (80, 45)),
         "mi_pacss": PACSS,
+        "puede_patear_por_recuperacion": True,
     }
     datos.update(cambios)
     return MappingProxyType(datos)
@@ -94,10 +95,25 @@ def test_puede_patear_con_alcance_2(jugador, pelota, esperado):
     assert puede_patear(jugador, pelota, PACSS) is esperado
 
 
+def test_la_agilidad_no_aumenta_el_alcance_de_pateo():
+    pacss = SimpleNamespace(power=60, agility=100, control=60, speed=60, strength=60)
+    assert puede_patear((0, 0), (1, 0), pacss) is True
+    assert puede_patear((0, 0), (3, 0), pacss) is False
+
+
 def test_puedo_patear_pelota_usa_la_percepcion_del_jugador(activar):
     activar(mi_posicion=(10, 10), posicion_pelota=(12, 10))
     assert puedo_patear_pelota() is True
     activar(mi_posicion=(10, 10), posicion_pelota=(13, 10))
+    assert puedo_patear_pelota() is False
+
+
+def test_puedo_patear_pelota_respeta_la_recuperacion(activar):
+    activar(
+        mi_posicion=(10, 10),
+        posicion_pelota=(11, 10),
+        puede_patear_por_recuperacion=False,
+    )
     assert puedo_patear_pelota() is False
 
 
@@ -111,7 +127,7 @@ def test_moverse_hacia_registra_la_intencion(activar, direccion):
 
 @pytest.mark.parametrize("direccion", DIRECCIONES)
 def test_patear_pelota_registra_la_intencion(activar, direccion):
-    contexto = activar()
+    contexto = activar(posicion_pelota=(11, 10))
     patear_pelota(40, direccion)
     assert contexto.intencion_final() == Intencion("patear", direccion, 40)
 
@@ -130,7 +146,7 @@ def test_los_pasos_respetan_los_ejes_de_la_cancha():
 @pytest.mark.parametrize("accion", [moverse_hacia, patear_pelota], ids=["mover", "patear"])
 @pytest.mark.parametrize("invalida", ["izquierda", "ADELANTE", "", None, 5])
 def test_una_direccion_invalida_lanza_value_error(activar, accion, invalida):
-    contexto = activar()
+    contexto = activar(posicion_pelota=(11, 10))
     argumentos = (invalida, 50) if accion is moverse_hacia else (50, invalida)
     with pytest.raises(ValueError, match="dirección inválida"):
         accion(*argumentos)
@@ -139,7 +155,7 @@ def test_una_direccion_invalida_lanza_value_error(activar, accion, invalida):
 
 @pytest.mark.parametrize("pedido, esperado", [(150, 100), (100, 100), (0, 0), (-20, 0), (50, 50)])
 def test_el_porcentaje_se_limita_entre_0_y_100(activar, pedido, esperado):
-    contexto = activar()
+    contexto = activar(posicion_pelota=(11, 10))
     moverse_hacia("adelante", pedido)
     assert contexto.intencion_final().porcentaje == esperado
     patear_pelota(pedido, "adelante")

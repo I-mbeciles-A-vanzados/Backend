@@ -3,6 +3,11 @@ from typing import Optional
 
 from .cancha import Posicion, validar_posicion
 
+
+def ticks_recuperacion_pateo(agility: int) -> int:
+    return 10 - ((agility - 20) * 9 // 80)
+
+
 @dataclass(frozen=True)
 class Pacss:
 
@@ -38,6 +43,7 @@ class JugadorEnPartido:
         self._es_titular = es_titular
         self._id_comportamiento = id_comportamiento
         self._esperando_cambio = False
+        self._tick_disponible_para_patear = 0
 
 
     @property
@@ -71,6 +77,14 @@ class JugadorEnPartido:
     @property
     def esperando_cambio(self) -> bool:
         return self._esperando_cambio
+
+    def puede_patear_en_tick(self, tick: int) -> bool:
+        return tick >= self._tick_disponible_para_patear
+
+    def registrar_patada(self, tick: int) -> None:
+        self._tick_disponible_para_patear = tick + ticks_recuperacion_pateo(
+            self._pacss.agility
+        )
 
     def mover_a(self, nueva_posicion) -> None:
 

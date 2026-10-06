@@ -4,7 +4,7 @@ PASOS = {"adelante": (1, 0), "atrás": (-1, 0), "arriba": (0, -1), "abajo": (0, 
 
 
 def puede_patear(pos_jugador, pos_pelota, pacss) -> bool:
-    alcance = 1 + (pacss.control + pacss.agility) // 100
+    alcance = 1 + (pacss.control - 20) // 40
     distancia = abs(pos_jugador[0] - pos_pelota[0]) + abs(pos_jugador[1] - pos_pelota[1])
     return distancia <= alcance
 
@@ -32,7 +32,10 @@ def obtener_posicion_contrincantes(): return _percepcion()["posicion_contrincant
 
 def puedo_patear_pelota() -> bool:
     p = _percepcion()
-    return puede_patear(p["mi_posicion"], p["posicion_pelota"], p["mi_pacss"])
+    return (
+        p["puede_patear_por_recuperacion"]
+        and puede_patear(p["mi_posicion"], p["posicion_pelota"], p["mi_pacss"])
+    )
 
 
 # --- Constantes del equipo -------------------------------------------------
