@@ -27,6 +27,8 @@ from ...ws.websocket_partido_mensajes import (
 )
 from ...ws.websocket_manager import websocket_manager
 
+TIMEOUT_INICIO_PARTIDO_SEGUNDOS = 5
+
 class DirectorDelPartido:
 
     def __init__(
@@ -67,7 +69,10 @@ class DirectorDelPartido:
 
         # mandar mensaje de inicio de partido
         msg_iniciar = crear_mensaje_inicio_partido(self._estado)
-        await websocket_manager.broadcast_a_partido(self._estado.partido_id, msg_iniciar)
+        await asyncio.wait_for(
+            websocket_manager.broadcast_a_partido(self._estado.partido_id, msg_iniciar),
+            timeout=TIMEOUT_INICIO_PARTIDO_SEGUNDOS,
+        )
         
         for tick in range(self._total_ticks_partido):
             await self.ejecutar_tick()
