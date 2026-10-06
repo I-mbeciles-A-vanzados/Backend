@@ -92,3 +92,26 @@ def test_broadcast_a_partido_solo_envia_a_las_conexiones_del_partido():
 
     websocket_a.send_json.assert_awaited_once_with(mensaje)
     websocket_b.send_json.assert_not_awaited()
+
+def test_conectar_a_partido_reenvia_el_inicio_si_se_conecta_tarde():
+    manager = WebSocketManager()
+    mensaje_inicio = {"evento": "inicio_partido", "club_izquierda": {}}
+    websocket = AsyncMock()
+
+    asyncio.run(manager.broadcast_a_partido(10, mensaje_inicio))
+    asyncio.run(manager.conectar_partido(10, websocket))
+
+    websocket.accept.assert_awaited_once()
+    websocket.send_json.assert_awaited_once_with(mensaje_inicio)
+
+
+def test_partido_finalizado_limpia_el_inicio_guardado():
+    manager = WebSocketManager()
+    websocket = AsyncMock()
+    manager.inicios_partido[10] = {"evento": "inicio_partido"}
+
+    asyncio.run(
+        manager.broadcast_a_partido(10, {"evento": "partido_finalizado"})
+    )
+
+    assert 10 not in manager.inicios_partido

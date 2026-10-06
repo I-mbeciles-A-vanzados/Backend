@@ -6,6 +6,7 @@ class WebSocketManager:
         self.active_connections: dict[int, list[WebSocket]] = {}
         self.partido_connections: dict[int, list[WebSocket]] = {}
         self.active_user_connections: dict[int, list[WebSocket]] = {}
+        self.inicios_partido: dict[int, dict] = {}
 
     async def conectar(self, club_id: int, websocket: WebSocket) -> None:
         await websocket.accept()
@@ -49,6 +50,9 @@ class WebSocketManager:
     async def conectar_partido(self, partido_id: int, websocket: WebSocket) -> None:
         await websocket.accept()
         self.partido_connections.setdefault(partido_id, []).append(websocket)
+        mensaje_inicio = self.inicios_partido.get(partido_id)
+        if mensaje_inicio is not None:
+            await websocket.send_json(mensaje_inicio)
 
     def desconectar_partido(self, partido_id: int, websocket: WebSocket) -> None:
         conexiones = self.partido_connections.get(partido_id)
@@ -60,8 +64,15 @@ class WebSocketManager:
             del self.partido_connections[partido_id]
 
     async def broadcast_a_partido(self, partido_id: int, mensaje: dict) -> None:
+        evento = mensaje.get("evento")
+        if evento == "inicio_partido":
+            self.inicios_partido[partido_id] = mensaje
+
         for websocket in list(self.partido_connections.get(partido_id, [])):
             await websocket.send_json(mensaje)
+
+        if evento == "partido_finalizado":
+            self.inicios_partido.pop(partido_id, None)
 
 
 websocket_manager = WebSocketManager()

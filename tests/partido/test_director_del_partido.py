@@ -156,3 +156,17 @@ def test_constructor_rechaza_posiciones_de_saque_incompletas(estado_partido):
             MotorDeEventos(),
             posiciones_jugadores_saque=posiciones_saque,
         )
+
+def test_jugar_aplica_timeout_al_mensaje_de_inicio(estado_partido, monkeypatch):
+    async def enviar_lentamente(*_args):
+        await asyncio.sleep(1)
+
+    monkeypatch.setattr(websocket_manager, "broadcast_a_partido", enviar_lentamente)
+    monkeypatch.setattr(
+        "Src.partido.direccion.director_del_partido.TIMEOUT_INICIO_PARTIDO_SEGUNDOS",
+        0.001,
+    )
+    director = crear_director(estado_partido, MotorDeEventos())
+
+    with pytest.raises(TimeoutError):
+        asyncio.run(director.jugar())
