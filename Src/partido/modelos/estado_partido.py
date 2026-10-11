@@ -34,7 +34,6 @@ class EstadoPartido:
         self._equipos = (equipo_1, equipo_2)
         self._posicion_pelota = pelota
         self._tick_actual = 0
-        self._movimiento_pelota = (0, 0, 0)  # (dx, dy, celdas por tick); 0 = quieta
 
     @property
     def partido_id(self) -> int:
@@ -93,10 +92,6 @@ class EstadoPartido:
     def mover_jugador(self, id_jugador: int, nueva_posicion) -> None:
 
         self.jugador(id_jugador).mover_a(nueva_posicion)
-
-    def fijar_movimiento_pelota(self, dx: int, dy: int, velocidad: int) -> None:
-
-        self._movimiento_pelota = (dx, dy, velocidad) if velocidad > 0 else (0, 0, 0)
 
     def sumar_gol(self, id_club: int) -> None:
 
