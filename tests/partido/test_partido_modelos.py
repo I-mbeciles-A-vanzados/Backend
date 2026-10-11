@@ -41,6 +41,8 @@ def crear_equipo(id_club: int, id_jugador_inicial: int, lado_izquierdo: bool):
         crear_jugadores_dinamicos(id_jugador_inicial),
         arco_propio,
         arco_contrincante,
+        nombre_club=f"Club {id_club}",
+        avatar=f"club{id_club}.png",
     )
 
 
@@ -137,6 +139,8 @@ def test_estado_rechaza_clubes_iguales_y_jugadores_repetidos():
         crear_jugadores_dinamicos(0),
         Cancha.arco_derecho,
         Cancha.arco_izquierdo,
+        nombre_club="Club 2",
+        avatar="club2.png",
     )
     with pytest.raises(ValueError):
         EstadoPartido(equipo_1, equipo_con_ids_repetidos, (50, 25), partido_id=42)
