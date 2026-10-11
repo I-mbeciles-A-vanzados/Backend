@@ -340,11 +340,18 @@ def _crear_director(partido: Partido, db: Session) -> DirectorDelPartido:
                     comportamiento.nombre,
                     PRIMITIVAS,
                 )
+
+        club = db.get(Club, club_id)
+        if club is None:
+            raise RequisitosAmistosoNoCumplidosError(f"El club con id {club_id} no existe")
+        
         equipos.append(EquipoEnPartido(
             club_id,
             en_partido,
             arco_propio,
             arco_contrincante,
+            nombre_club=club.nombre_club,
+            avatar=club.avatar
         ))
 
     estado = EstadoPartido(equipos[0], equipos[1], Cancha.mediocampo, partido.id)
