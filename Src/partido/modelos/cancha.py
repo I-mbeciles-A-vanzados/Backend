@@ -7,6 +7,8 @@ from typing import NamedTuple
 LARGO_CANCHA = 100   # eje x
 ANCHO_CANCHA = 50    # eje y
 
+LARGO_ARCOS = 3 # si el arco tiene longitud de 6 unidades entonces aca va 3, es la distancia desde el centro
+ANCHO_PAREDES = 2
 
 class Posicion(NamedTuple):
 
