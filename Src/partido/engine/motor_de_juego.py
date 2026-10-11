@@ -92,17 +92,15 @@ class MotorDeJuego:
             # actualizar diccionario con la nueva posicion del jugador
             dic_pos_jugadores[id_jugador] = cuerpo.position
 
+        # verificamos el limite de velociada para garantizar que no recorra una distancia execesiva durante el paso
+        self._verificar_limite_velocidad
+
         # 2. Avanzar la física de Pymunk (aquí ocurren choques, empujes por strength, rebotes y rozamiento)
         self.espacio.step(1.0 / 60.0)
 
-        # verificar que la velocidad de la pelota no supere el maximo
-        vel_actual = pelota.velocity
-        if vel_actual.length > VELOCIDAD_MAXIMA_PELOTA:
-            # Frena la pelota al máximo permitido manteniendo su dirección exacta
-            pelota.velocity = vel_actual.normalized() * VELOCIDAD_MAXIMA_PELOTA
-        elif vel_actual.length < VELOCIDAD_MINIMA_PELOTA:
-            # Detiene por completo la pelota si el movimiento es imperceptible
-            pelota.velocity = (0, 0)
+        # verificamos el limite de velocidad ya que podria haber aumentado debido a rebotes durante el step
+        # de esta forma la velocidad final de la pelota en cada tick siempre queda dentro de un rango manejable
+        self._verificar_limite_velocidad
 
         # 3. Actualizar el estado del juego
         estado.reposicionar(pelota.position, dic_pos_jugadores)
@@ -154,6 +152,16 @@ class MotorDeJuego:
 
         self.espacio.add(cuerpo, forma)
         return cuerpo
+
+    def _verificar_limite_velocidad(self):
+        # verificar que la velocidad de la pelota este entre el maximo y minimo
+        vel_actual = self.pelota.velocity
+        if vel_actual.length > VELOCIDAD_MAXIMA_PELOTA:
+            # Frena la pelota al máximo permitido manteniendo su dirección exacta
+            self.pelota.velocity = vel_actual.normalized() * VELOCIDAD_MAXIMA_PELOTA
+        elif vel_actual.length < VELOCIDAD_MINIMA_PELOTA:
+            # Detiene por completo la pelota si el movimiento es imperceptible
+            self.pelota.velocity = (0, 0)
     
     @staticmethod
     def _detectar_goles(estado) -> List[Gol]:
