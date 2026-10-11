@@ -49,6 +49,7 @@ def crear_director(estado_partido, motor, cerebro=None, total_ticks_partido=0,
 def test_jugar_espera_y_envia_todos_los_eventos_del_partido(estado_partido, monkeypatch):
     enviar = AsyncMock()
     monkeypatch.setattr(websocket_manager, "broadcast_a_partido", enviar)
+    estado_partido.fijar_movimiento_pelota(1, 0, 3)
     director = crear_director(
         estado_partido,
         MotorDeEventos([Gol(id_club=1)]),
@@ -68,6 +69,7 @@ def test_jugar_espera_y_envia_todos_los_eventos_del_partido(estado_partido, monk
         for llamada in enviar.await_args_list
     )
     assert estado_partido.goles_de(1) == 1
+    assert estado_partido.movimiento_pelota == (0, 0, 0)
     assert estado_partido.tick_actual == 1
 
 

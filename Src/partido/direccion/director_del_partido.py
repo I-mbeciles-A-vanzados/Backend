@@ -108,6 +108,7 @@ class DirectorDelPartido:
 
                 estado.sumar_gol(evento.id_club)
                 estado.reposicionar(self._saque_pelota, self._saque_jugadores)
+                estado.fijar_movimiento_pelota(0, 0, 0)
 
         # 5. AVANZAR el reloj.
         estado.avanzar_tick()
