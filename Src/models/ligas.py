@@ -32,7 +32,7 @@ class ClubesEnLiga(Base):
     liga = relationship("Liga", back_populates="clubes")
     club = relationship("Club", back_populates="ligas")
 
-    __table_args__ = (UniqueConstraint("liga_id", "club_id", name="uq_liga_club"))  # un club no puede estar en la misma liga más de una vez
+    __table_args__ = (UniqueConstraint("liga_id", "club_id", name="uq_liga_club"),)  # un club no puede estar en la misma liga más de una vez
 
 
 class SeleccionLiga(Base):
