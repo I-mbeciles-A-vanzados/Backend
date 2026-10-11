@@ -103,7 +103,6 @@ def test_estado_consulta_y_actualiza_el_partido():
 
     estado.mover_pelota((40, 25))
     estado.mover_jugador(1, (5, 5))
-    estado.fijar_movimiento_pelota(1, 0, 3)
     estado.avanzar_tick()
     estado.sumar_gol(2)
 
