@@ -6,18 +6,18 @@ class Liga(Base):
     __tablename__ = "ligas"
 
     id = Column(Integer, primary_key=True)
-    nombre_liga = Column(String(50), nullable=False)
+    nombre_liga = Column(String(255), nullable=False)
     duracion_partido = Column(Integer, nullable=False)
     min_equipos = Column(Integer, nullable=False)
     max_equipos = Column(Integer, nullable=False)
     privada = Column(Boolean, nullable=False, default=False)
-    contraseña_hash = Column(String(255), nullable=True, default=None)
+    contrasena_hash = Column(String(255), nullable=True, default=None)
     estado = Column(String(20), nullable=False, default="ABIERTA")
     creador_club_id = Column(Integer, ForeignKey("clubes.id"), nullable=False)
 
     # Relacion con ClubesEnLiga
-    clubes = relationship("ClubesEnLiga", back_populates="liga")
-    selecciones = relationship("SeleccionLiga", back_populates="liga")
+    clubes = relationship("ClubesEnLiga", back_populates="liga", cascade="all, delete-orphan")
+    selecciones = relationship("SeleccionLiga", back_populates="liga", cascade="all, delete-orphan")
 
 
 class ClubesEnLiga(Base):
@@ -47,7 +47,8 @@ class SeleccionLiga(Base):
 
     # Relacion con Liga
     liga = relationship("Liga", back_populates="selecciones")
-    club = relationship("Jugador")
+    club = relationship("Club")
+    jugador = relationship("Jugador")
     comportamiento = relationship("Comportamiento")
 
     __table_args__ = (UniqueConstraint("liga_id", "club_id", "jugador_id", name="uq_liga_club_jugador"),)  # un jugador no puede estar en la misma liga más de una vez para el mismo club
