@@ -1,0 +1,53 @@
+from ..config.bd import Base
+from sqlalchemy import Boolean, Column, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy.orm import relationship
+
+class Liga(Base):
+    __tablename__ = "ligas"
+
+    id = Column(Integer, primary_key=True)
+    nombre_liga = Column(String(50), nullable=False)
+    duracion_partido = Column(Integer, nullable=False)
+    min_equipos = Column(Integer, nullable=False)
+    max_equipos = Column(Integer, nullable=False)
+    privada = Column(Boolean, nullable=False, default=False)
+    contraseña_hash = Column(String(255), nullable=True, default=None)
+    estado = Column(String(20), nullable=False, default="ABIERTA")
+    creador_club_id = Column(Integer, ForeignKey("clubes.id"), nullable=False)
+
+    # Relacion con ClubesEnLiga
+    clubes = relationship("ClubesEnLiga", back_populates="liga")
+    selecciones = relationship("SeleccionLiga", back_populates="liga")
+
+
+class ClubesEnLiga(Base):
+    __tablename__ = "clubes_en_liga"
+
+    id = Column(Integer, primary_key=True)
+    liga_id = Column(Integer, ForeignKey("ligas.id"), nullable=False)
+    club_id = Column(Integer, ForeignKey("clubes.id"), nullable=False)
+    es_creador = Column(Boolean, nullable=False, default=False)
+
+    # Relacion con Liga
+    liga = relationship("Liga", back_populates="clubes")
+    club = relationship("Club", back_populates="ligas")
+
+    __table_args__ = (UniqueConstraint("liga_id", "club_id", name="uq_liga_club"))  # un club no puede estar en la misma liga más de una vez
+
+
+class SeleccionLiga(Base):
+    __tablename__ = "selecciones_liga"
+
+    id = Column(Integer, primary_key=True)
+    liga_id = Column(Integer, ForeignKey("ligas.id"), nullable=False)
+    club_id = Column(Integer, ForeignKey("clubes.id"), nullable=False)
+    jugador_id = Column(Integer, ForeignKey("jugadores.id"), nullable=False)
+    es_titular = Column(Boolean, nullable=False)
+    id_comportamiento = Column(Integer, ForeignKey("comportamientos.id"), nullable=True)
+
+    # Relacion con Liga
+    liga = relationship("Liga", back_populates="selecciones")
+    club = relationship("Jugador")
+    comportamiento = relationship("Comportamiento")
+
+    __table_args__ = (UniqueConstraint("liga_id", "club_id", "jugador_id", name="uq_liga_club_jugador"),)  # un jugador no puede estar en la misma liga más de una vez para el mismo club
