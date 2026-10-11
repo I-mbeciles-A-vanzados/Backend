@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from typing import Dict, List, Mapping
 from ..cerebro.contexto_ejecucion import Intencion
 from ..cerebro.comportamiento.primitivas import PASOS, puede_patear
-from Src.partido.modelos.cancha import ANCHO_ARCOS, LARGO_ARCOS, ANCHO_PAREDES
+from Src.partido.modelos.cancha import LARGO_ARCOS, ANCHO_PAREDES
 from Src.partido.modelos.estado_partido import EstadoPartido
 import math
 """"
@@ -18,6 +18,9 @@ MASA_PELOTA = 1
 
 RADIO_PELOTA = 1
 RADIO_JUGADOR = 2
+
+VELOCIDAD_MAXIMA_PELOTA = 60.0
+VELOCIDAD_MINIMA_PELOTA = 0.1
 
 @dataclass(frozen=True)
 class Gol:
@@ -91,6 +94,15 @@ class MotorDeJuego:
 
         # 2. Avanzar la física de Pymunk (aquí ocurren choques, empujes por strength, rebotes y rozamiento)
         self.espacio.step(1.0 / 60.0)
+
+        # verificar que la velocidad de la pelota no supere el maximo
+        vel_actual = pelota.velocity
+        if vel_actual.length > VELOCIDAD_MAXIMA_PELOTA:
+            # Frena la pelota al máximo permitido manteniendo su dirección exacta
+            pelota.velocity = vel_actual.normalized() * VELOCIDAD_MAXIMA_PELOTA
+        elif vel_actual.length < VELOCIDAD_MINIMA_PELOTA:
+            # Detiene por completo la pelota si el movimiento es imperceptible
+            pelota.velocity = (0, 0)
 
         # 3. Actualizar el estado del juego
         estado.reposicionar(pelota.position, dic_pos_jugadores)
