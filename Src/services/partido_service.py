@@ -356,7 +356,7 @@ def _crear_director(partido: Partido, db: Session) -> DirectorDelPartido:
     return DirectorDelPartido(
         estado,
         CerebroLocal(asignaciones),
-        MotorDeJuego(),
+        MotorDeJuego(estado),
         total_ticks_partido=600,
         posicion_pelota_saque=Cancha.mediocampo,
         posiciones_jugadores_saque=posiciones_saque,
