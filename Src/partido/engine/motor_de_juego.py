@@ -1,6 +1,6 @@
 import pymunk
 from dataclasses import dataclass
-from typing import Dict, List, Mapping
+from typing import List, Mapping
 from ..cerebro.contexto_ejecucion import Intencion
 from ..cerebro.comportamiento.primitivas import PASOS, puede_patear
 from Src.partido.modelos.cancha import LARGO_ARCOS, ANCHO_PAREDES
@@ -92,15 +92,13 @@ class MotorDeJuego:
             # actualizar diccionario con la nueva posicion del jugador
             dic_pos_jugadores[id_jugador] = cuerpo.position
 
-        # verificamos el limite de velociada para garantizar que no recorra una distancia execesiva durante el paso
-        self._verificar_limite_velocidad
+        # Limitar antes y después del paso cubre impulsos y velocidades de colisión.
+        self._limitar_velocidades(estado)
 
         # 2. Avanzar la física de Pymunk (aquí ocurren choques, empujes por strength, rebotes y rozamiento)
         self.espacio.step(1.0 / 60.0)
 
-        # verificamos el limite de velocidad ya que podria haber aumentado debido a rebotes durante el step
-        # de esta forma la velocidad final de la pelota en cada tick siempre queda dentro de un rango manejable
-        self._verificar_limite_velocidad
+        self._limitar_velocidades(estado)
 
         # 3. Actualizar el estado del juego
         estado.reposicionar(pelota.position, dic_pos_jugadores)
@@ -153,15 +151,29 @@ class MotorDeJuego:
         self.espacio.add(cuerpo, forma)
         return cuerpo
 
-    def _verificar_limite_velocidad(self):
-        # verificar que la velocidad de la pelota este entre el maximo y minimo
-        vel_actual = self.pelota.velocity
-        if vel_actual.length > VELOCIDAD_MAXIMA_PELOTA:
-            # Frena la pelota al máximo permitido manteniendo su dirección exacta
-            self.pelota.velocity = vel_actual.normalized() * VELOCIDAD_MAXIMA_PELOTA
-        elif vel_actual.length < VELOCIDAD_MINIMA_PELOTA:
-            # Detiene por completo la pelota si el movimiento es imperceptible
-            self.pelota.velocity = (0, 0)
+    def _limitar_velocidades(self, estado: EstadoPartido) -> None:
+        self._limitar_velocidad(
+            self.cuerpo_pelota,
+            VELOCIDAD_MAXIMA_PELOTA,
+            VELOCIDAD_MINIMA_PELOTA,
+        )
+        for id_jugador, cuerpo in self.cuerpos_jugadores.items():
+            self._limitar_velocidad(
+                cuerpo,
+                estado.jugador(id_jugador).pacss.speed,
+            )
+
+    @staticmethod
+    def _limitar_velocidad(
+        cuerpo: pymunk.Body,
+        velocidad_maxima: float,
+        velocidad_minima: float = 0.0,
+    ) -> None:
+        velocidad = cuerpo.velocity
+        if velocidad.length > velocidad_maxima:
+            cuerpo.velocity = velocidad.normalized() * velocidad_maxima
+        elif velocidad.length < velocidad_minima:
+            cuerpo.velocity = (0, 0)
     
     @staticmethod
     def _detectar_goles(estado) -> List[Gol]:
