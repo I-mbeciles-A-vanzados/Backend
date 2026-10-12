@@ -11,3 +11,4 @@ class Club(Base):
     id_usuario = Column(Integer, nullable=False)
 
     jugadores = relationship("Jugador", back_populates="club")
+    ligas = relationship("ClubesEnLiga", back_populates="club")

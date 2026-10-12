@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config.bd import Base,engine
 from .models.usuario import Usuario
 from .models.comportamiento import Comportamiento
+from .models.ligas import Liga, ClubesEnLiga, SeleccionLiga
 from .endpoints import usuario_endpoints
 from .endpoints import club_endpoints
 from .endpoints import jugador_endpoints
