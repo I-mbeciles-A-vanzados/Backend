@@ -6,18 +6,12 @@ from ..cerebro.comportamiento.primitivas import PASOS, puede_patear
 from Src.partido.modelos.cancha import LARGO_ARCOS, ANCHO_PAREDES
 from Src.partido.modelos.estado_partido import EstadoPartido
 import math
-""""
-PROBLEMAS:
-1. sacar de estado partido fijar_movimiento de pelota
-2. actualizar tests
-3. actualizar director de partido
-"""
 
 MASA_JUGADOR = 3
 MASA_PELOTA = 1
 
-RADIO_PELOTA = 1
-RADIO_JUGADOR = 2
+RADIO_PELOTA = 0.8
+RADIO_JUGADOR = 1.2
 
 VELOCIDAD_MAXIMA_PELOTA = 60.0
 VELOCIDAD_MINIMA_PELOTA = 0.1
