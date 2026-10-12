@@ -1,0 +1,171 @@
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from ..models.club import Club
+from ..models.comportamiento import Comportamiento
+from ..models.jugador import Jugador
+from ..models.ligas import ClubesEnLiga, Liga, SeleccionLiga
+from ..schemas.liga_schemas import CrearLigaRequest
+
+
+class DatosLigaInvalidosError(Exception):
+    pass
+
+
+class LigaExistenteError(Exception):
+    pass
+
+
+class SeleccionInvalidaError(Exception):
+    pass
+
+
+def _validar_datos_liga(datos: CrearLigaRequest) -> None:
+    if not datos.nombre_liga or not datos.nombre_liga.strip():
+        raise DatosLigaInvalidosError("El nombre de la liga es obligatorio")
+
+    if datos.duracion_partido <= 0:
+        raise DatosLigaInvalidosError("La duración del partido debe ser mayor a 0")
+
+    if datos.min_equipos < 3:
+        raise DatosLigaInvalidosError("El mínimo de equipos debe ser al menos 3")
+
+    if datos.max_equipos < datos.min_equipos:
+        raise DatosLigaInvalidosError("El máximo de equipos debe ser mayor o igual al mínimo")
+
+    if not isinstance(datos.privada, bool):
+        raise DatosLigaInvalidosError("El campo privada debe ser booleano")
+
+    if datos.privada and (not datos.contrasena or not datos.contrasena.strip()):
+        raise DatosLigaInvalidosError(
+            "La contraseña es obligatoria para ligas privadas"
+        )
+
+
+def _validar_seleccion(datos_seleccion, club_id: int, usuario_id: int, db: Session) -> None:
+    
+    titulares = datos_seleccion.titulares
+    suplentes = datos_seleccion.suplentes
+
+    if len(titulares) != 3:
+        raise SeleccionInvalidaError("La selección debe tener exactamente 3 titulares")
+
+    if len(suplentes) != 3:
+        raise SeleccionInvalidaError("La selección debe tener exactamente 3 suplentes")
+
+    seleccionados = titulares + suplentes
+    ids_jugadores = [jugador.id_jugador for jugador in seleccionados]
+
+    if len(set(ids_jugadores)) != len(ids_jugadores):
+        raise SeleccionInvalidaError("La selección no puede tener jugadores repetidos")
+
+    jugadores = (
+        db.query(Jugador)
+        .filter(Jugador.id.in_(ids_jugadores), Jugador.id_club == club_id)
+        .all()
+    )
+
+    if len(jugadores) != len(ids_jugadores):
+        raise SeleccionInvalidaError("Todos los jugadores deben pertenecer al club creador")
+
+    ids_comportamientos = {
+        jugador.id_comportamiento for jugador in titulares
+    }
+
+    if None in ids_comportamientos:
+        raise SeleccionInvalidaError("Cada titular debe tener un comportamiento asignado")
+
+    comportamientos = (
+        db.query(Comportamiento)
+        .filter(
+            Comportamiento.id.in_(ids_comportamientos),
+            (Comportamiento.id_usuario == usuario_id)
+            | (Comportamiento.id_usuario == 0),
+        )
+        .all()
+    )
+
+    if len(comportamientos) != len(ids_comportamientos):
+        raise SeleccionInvalidaError(
+            "Los comportamientos de los titulares no están disponibles"
+        )
+
+
+def crear_liga(datos: CrearLigaRequest,usuario_id: int,db: Session) -> Liga:
+    _validar_datos_liga(datos)
+
+    club = db.get(Club, datos.club_id)
+
+    if club is None:
+        raise DatosLigaInvalidosError("El club no existe")
+
+    if club.id_usuario != usuario_id:
+        raise DatosLigaInvalidosError("El club no pertenece al usuario")
+
+    _validar_seleccion(datos.seleccion, club.id, usuario_id, db)
+
+    liga_existente = (db.query(Liga).filter(Liga.nombre_liga == datos.nombre_liga.strip()).first())
+
+    if liga_existente:
+        raise LigaExistenteError("El nombre de la liga ya existe")
+
+    try:
+        liga = Liga(
+            nombre_liga=datos.nombre_liga.strip(),
+            duracion_partido=datos.duracion_partido,
+            min_equipos=datos.min_equipos,
+            max_equipos=datos.max_equipos,
+            privada=datos.privada,
+            contrasena=datos.contrasena,
+            estado="ABIERTA",
+            creador_club_id=club.id,
+        )
+        db.add(liga)
+        db.flush()
+
+        db.add(
+            ClubesEnLiga(
+                liga_id=liga.id,
+                club_id=club.id,
+                es_creador=True,
+            )
+        )
+
+        for jugador in datos.seleccion.titulares:
+            db.add(
+                SeleccionLiga(
+                    liga_id=liga.id,
+                    club_id=club.id,
+                    jugador_id=jugador.id_jugador,
+                    es_titular=True,
+                    id_comportamiento=jugador.id_comportamiento,
+                )
+            )
+
+        for jugador in datos.seleccion.suplentes:
+            db.add(
+                SeleccionLiga(
+                    liga_id=liga.id,
+                    club_id=club.id,
+                    jugador_id=jugador.id_jugador,
+                    es_titular=False,
+                    id_comportamiento=jugador.id_comportamiento,
+                )
+            )
+
+        db.commit()
+        db.refresh(liga)
+    except DatosLigaInvalidosError:
+        db.rollback()
+        raise
+    except SeleccionInvalidaError:
+        db.rollback()
+        raise
+    except LigaExistenteError:
+        db.rollback()
+        raise
+    except SQLAlchemyError as error:
+        db.rollback()
+        raise DatosLigaInvalidosError("No se pudo crear la liga") from error
+
+    return liga
