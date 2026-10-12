@@ -11,7 +11,7 @@ class Liga(Base):
     min_equipos = Column(Integer, nullable=False)
     max_equipos = Column(Integer, nullable=False)
     privada = Column(Boolean, nullable=False, default=False)
-    contrasena_hash = Column(String(255), nullable=True, default=None)
+    contrasena = Column(String(255), nullable=True, default=None)
     estado = Column(String(20), nullable=False, default="ABIERTA")
     creador_club_id = Column(Integer, ForeignKey("clubes.id"), nullable=False)
 
