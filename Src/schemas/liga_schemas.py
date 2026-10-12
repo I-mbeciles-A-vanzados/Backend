@@ -1,0 +1,22 @@
+from pydantic import BaseModel
+
+
+class JugadorSeleccionRequest(BaseModel):
+    id_jugador: int
+    id_comportamiento: int | None = None
+
+
+class SeleccionClubRequest(BaseModel):
+    titulares: list[JugadorSeleccionRequest]
+    suplentes: list[JugadorSeleccionRequest]
+
+
+class CrearLigaRequest(BaseModel):
+    nombre_liga: str
+    duracion_partido: int
+    min_equipos: int
+    max_equipos: int
+    privada: bool = False
+    contrasena: str | None = None
+    club_id: int
+    seleccion: SeleccionClubRequest
