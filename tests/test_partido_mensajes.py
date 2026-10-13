@@ -30,12 +30,17 @@ def crear_equipo(id_club: int, id_jugador_inicial: int, lado_izquierdo: bool):
     ]
     arco_propio = Cancha.arco_izquierdo if lado_izquierdo else Cancha.arco_derecho
     arco_contrincante = Cancha.arco_derecho if lado_izquierdo else Cancha.arco_izquierdo
+
+    sufijo = "" if lado_izquierdo else "2"
+    avatar = f"club{sufijo}.png"
+
     return EquipoEnPartido(
         id_club,
         jugadores,
         arco_propio,
         arco_contrincante,
         nombre_club=f"Club {id_club}",
+        avatar=avatar,
     )
 
 
@@ -74,6 +79,7 @@ def test_crear_mensaje_inicio_partido_serializa_clubes_y_jugadores():
         "club_izquierda": {
             "club_id": 1,
             "nombre": "Club 1",
+            "avatar": "club.png",
             "titulares": [
                 {"id": 1, "dorsal": 1, "nombre": "Jugador 1"},
                 {"id": 2, "dorsal": 2, "nombre": "Jugador 2"},
@@ -88,6 +94,7 @@ def test_crear_mensaje_inicio_partido_serializa_clubes_y_jugadores():
         "club_derecha": {
             "club_id": 2,
             "nombre": "Club 2",
+            "avatar": "club2.png",
             "titulares": [
                 {"id": 11, "dorsal": 1, "nombre": "Jugador 11"},
                 {"id": 12, "dorsal": 2, "nombre": "Jugador 12"},
@@ -100,7 +107,6 @@ def test_crear_mensaje_inicio_partido_serializa_clubes_y_jugadores():
             ],
         },
     }
-
 
 def test_crear_mensaje_gol_serializa_club_anotador():
     estado = EstadoPartido(
@@ -156,3 +162,17 @@ def test_crear_mensaje_partido_finalizado_serializa_empate():
         "goles_club_izquierda": 0,
         "goles_club_derecha": 0,
     }
+
+def test_mensaje_inicio_partido_nunca_tiene_nombre_ni_avatar_nulos():
+    estado = EstadoPartido(crear_equipo(1, 0, True),
+            crear_equipo(2, 10, False),
+            Cancha.mediocampo,
+            partido_id=1,)
+    mensaje = crear_mensaje_inicio_partido(estado)
+
+    for lado in ("club_izquierda", "club_derecha"):
+        club = mensaje[lado]
+        assert "nombre" in club, f"{lado} no tiene clave 'nombre'"
+        assert "avatar" in club, f"{lado} no tiene clave 'avatar'"
+        assert club["nombre"], f"{lado} tiene nombre nulo o vacío"
+        assert club["avatar"], f"{lado} tiene avatar nulo o vacío"
