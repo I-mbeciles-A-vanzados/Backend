@@ -1,0 +1,150 @@
+import pytest
+
+from Src.partido.cerebro.comportamiento.errores_de_comportamiento import (
+    ErrorValidacionComportamiento,
+)
+from Src.partido.cerebro.comportamiento.validar_comportamiento import (
+    ValidadorComportamiento,
+)
+
+
+@pytest.fixture
+def validador():
+    return ValidadorComportamiento()
+
+
+def test_acepta_comportamiento_correcto(validador):
+    codigo = 'def comportamiento():\n    moverse_hacia("adelante", 50)\n'
+
+    assert validador.validar_modulo(codigo) is None
+
+
+def test_acepta_docstring_antes_de_comportamiento(validador):
+    codigo = (
+        '"""Decisión del jugador."""\n'
+        'def comportamiento():\n'
+        '    moverse_hacia("adelante", 50)\n'
+    )
+
+    assert validador.validar_modulo(codigo) is None
+
+
+@pytest.mark.parametrize(
+    ("codigo", "mensaje"),
+    [
+        ("", "Debe haber exactamente una función"),
+        (
+            "def comportamiento():\n    pass\n"
+            "def comportamiento():\n    pass\n",
+            "Debe haber exactamente una función",
+        ),
+        (
+            "def comportamiento(objetivo):\n    pass\n",
+            "no debe recibir argumentos",
+        ),
+        (
+            "valor = 1\ndef comportamiento():\n    pass\n",
+            "debe ser la primera instrucción",
+        ),
+        (
+            "import os\ndef comportamiento():\n    pass\n",
+            "Import",
+        ),
+        (
+            "class Estrategia:\n    pass\n"
+            "def comportamiento():\n    pass\n",
+            "ClassDef",
+        ),
+        (
+            "def comportamiento():\n    pass\n"
+            "def auxiliar():\n    pass\n",
+            "Definicion de funcion no permitida",
+        ),
+        (
+            "def comportamiento():\n    funcion_inexistente()\n",
+            "Llamada no permitida",
+        ),
+        (
+            'def comportamiento():\n    moverse_hacia("adelante")\n',
+            "no coincide con sus argumentos requeridos",
+        ),
+        (
+            'def comportamiento():\n    moverse_hacia("adelante", 50, 10)\n',
+            "no coincide con sus argumentos requeridos",
+        ),
+        (
+            'def comportamiento():\n'
+            '    moverse_hacia(direccion="adelante", rapidez=50)\n',
+            "no coincide con sus argumentos requeridos",
+        ),
+        (
+            "def comportamiento():\n    moverse_hacia(*valores)\n",
+            "No se permite desempaquetar argumentos",
+        ),
+        (
+            "def comportamiento():\n    moverse_hacia(**opciones)\n",
+            "No se permite desempaquetar argumentos",
+        ),
+        (
+            "async def comportamiento():\n    pass\n",
+            "Estructura no permitida",
+        ),
+        (
+            "def comportamiento(:\n    pass\n",
+            "Error de sintaxis",
+        ),
+    ],
+    ids=[
+        "sin-definicion",
+        "definicion-duplicada",
+        "comportamiento-con-argumentos",
+        "otra-instruccion-antes",
+        "import-no-permitido",
+        "clase-no-permitida",
+        "otra-funcion",
+        "primitiva-inexistente",
+        "faltan-argumentos",
+        "sobran-argumentos",
+        "nombre-de-argumento-invalido",
+        "desempaquetado-posicional",
+        "desempaquetado-con-nombre",
+        "funcion-asincrona",
+        "sintaxis-invalida",
+    ],
+)
+def test_rechaza_codigo_que_incumple_reglas(validador, codigo, mensaje):
+    with pytest.raises(ErrorValidacionComportamiento, match=mensaje):
+        validador.validar_modulo(codigo)
+
+
+def test_acepta_primitiva_con_argumentos_con_nombre(validador):
+    codigo = (
+        "def comportamiento():\n"
+        '    moverse_hacia(direccion="adelante", speed=50)\n'
+    )
+
+    assert validador.validar_modulo(codigo) is None
+
+
+def test_acepta_max_con_argumentos(validador):
+    codigo = "def comportamiento():\n    resultado = max(1, 2)\n"
+
+    assert validador.validar_modulo(codigo) is None
+
+
+def test_rechaza_max_sin_argumentos(validador):
+    codigo = "def comportamiento():\n    resultado = max()\n"
+
+    with pytest.raises(ErrorValidacionComportamiento, match="max.*al menos un argumento"):
+        validador.validar_modulo(codigo)
+
+
+def test_rechaza_argumentos_con_nombre_repetidos(validador):
+    codigo = (
+        "def comportamiento():\n"
+        '    moverse_hacia(direccion="adelante", '
+        'direccion="atras", speed=50)\n'
+    )
+
+    with pytest.raises(ErrorValidacionComportamiento, match="Argumento repetido"):
+        validador.validar_modulo(codigo)
