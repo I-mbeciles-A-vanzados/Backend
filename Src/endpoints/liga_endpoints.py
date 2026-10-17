@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from ..config.bd import get_db
 from ..config.security import obtener_id_usuario_actual
-from ..schemas.liga_schemas import CrearLigaRequest, LigaCreadaResponse
+from ..schemas.liga_schemas import CrearLigaRequest
 from ..services.liga_services import (
     DatosLigaInvalidosError,
     LigaExistenteError,
