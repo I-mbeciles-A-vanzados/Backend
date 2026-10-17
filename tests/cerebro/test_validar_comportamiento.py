@@ -117,6 +117,37 @@ def test_rechaza_codigo_que_incumple_reglas(validador, codigo, mensaje):
         validador.validar_modulo(codigo)
 
 
+@pytest.mark.parametrize(
+    "bucle",
+    [
+        "for objetivo in []:\n        moverse_hacia('adelante', 50)",
+        "while False:\n        moverse_hacia('adelante', 50)",
+        "async for objetivo in []:\n        moverse_hacia('adelante', 50)",
+        "resultado = [objetivo for objetivo in []]",
+        "resultado = {objetivo for objetivo in []}",
+        "resultado = {objetivo: objetivo for objetivo in []}",
+        "resultado = (objetivo for objetivo in [])",
+    ],
+    ids=[
+        "for",
+        "while",
+        "async-for",
+        "comprension-lista",
+        "comprension-conjunto",
+        "comprension-diccionario",
+        "expresion-generadora",
+    ],
+)
+def test_rechaza_bucles_y_comprensiones(validador, bucle):
+    codigo = f"def comportamiento():\n    {bucle}\n"
+
+    with pytest.raises(
+        ErrorValidacionComportamiento,
+        match="Estructura de bucle no permitida",
+    ):
+        validador.validar_modulo(codigo)
+
+
 def test_acepta_primitiva_con_argumentos_con_nombre(validador):
     codigo = (
         "def comportamiento():\n"
