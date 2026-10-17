@@ -2,10 +2,9 @@
 errores_de_comportamiento.py  (PROVISORIO)
 
 Tipos de error que pueden venir de un comportamiento.
-Incluye los errores de validación (Violacion y ErrorDeValidacionDeComportamiento).
+Incluye los errores de validación de forma y del validador estático.
 """
-from dataclasses import dataclass
-from typing import Iterable, Optional, Tuple
+from typing import Iterable, List
 
 
 class ErrorDeComportamiento(Exception):
@@ -39,25 +38,10 @@ class ErrorDeEjecucionDeComportamiento(ErrorDeComportamiento):
 
 
 # --- Validación ------------------------------------------------------------
-@dataclass(frozen=True)
-class Violacion:
-    """Un problema concreto encontrado en el texto: qué regla, dónde y qué pasó."""
+class ErrorValidacionComportamiento(ErrorDeComportamiento):
+    """Errores textuales producidos por el validador estático de AST."""
 
-    regla: str                 # "R1" .. "R8"
-    linea: Optional[int]       # None si el problema no tiene una línea concreta
-    mensaje: str
-
-    def __str__(self) -> str:
-        donde = f"línea {self.linea}: " if self.linea else ""
-        return f"[{self.regla}] {donde}{self.mensaje}"
-
-
-class ErrorDeValidacionDeComportamiento(ErrorDeComportamiento):
-    """El texto incumple una o más reglas de forma. Lleva TODAS las violaciones."""
-
-    def __init__(self, violaciones: Iterable[Violacion]):
-        self.violaciones: Tuple[Violacion, ...] = tuple(violaciones)
-        super().__init__(
-            "El comportamiento no es válido:\n"
-            + "\n".join(f"  - {v}" for v in self.violaciones)
-        )
+    def __init__(self, errors: Iterable[str]) -> None:
+        self.errors: List[str] = list(errors)
+        pretty = "\n".join(f" • {error}" for error in self.errors)
+        super().__init__(f"Comportamiento no válido:\n{pretty}")
