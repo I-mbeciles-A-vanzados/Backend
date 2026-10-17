@@ -7,9 +7,9 @@ cadena de documentación antes de ella. No se permiten otras definiciones de
 funciones.
 
 El código se limita a las estructuras incluidas en `_NODOS_PERMITIDOS`.
-Entre otras, se rechazan los bucles, las clases, las funciones asíncronas, las
-comprensiones, las funciones anónimas, las excepciones y los administradores
-de contexto.
+Se rechazan explícitamente los bucles (`for`, `while` y `async for`) y las
+comprensiones, además de las clases, las funciones asíncronas, las funciones
+anónimas, las excepciones y los administradores de contexto.
 
 Las llamadas solo pueden dirigirse a las primitivas expuestas por
 `PRIMITIVAS`. Se comprueba que sus argumentos coincidan en cantidad y nombre
@@ -31,9 +31,9 @@ from .errores_de_comportamiento import ErrorValidacionComportamiento
 from .primitivas import PRIMITIVAS
 
 
-# ----------------------------------------------------------------------
-# Nodos del árbol sintáctico permitidos
-# ----------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Nodos del árbol sintáctico permitidos y Estructuras de Bucle no permitidas
+# ---------------------------------------------------------------------------
 _NODOS_PERMITIDOS = {
     # estructuras de programa
     ast.Module,
@@ -82,6 +82,16 @@ _NODOS_PERMITIDOS = {
     ast.Dict,
 }
 
+_ESTRUCTURAS_DE_BUCLE = {
+    ast.For,
+    ast.While,
+    ast.AsyncFor,
+    ast.ListComp,
+    ast.SetComp,
+    ast.DictComp,
+    ast.GeneratorExp,
+}
+
 class ValidadorComportamiento:
     """
     Centraliza la validación de módulos de comportamiento.
@@ -92,7 +102,9 @@ class ValidadorComportamiento:
         Valida todo el módulo recibido como texto.
 
         Lanza :class:`ErrorValidacionComportamiento` si se incumple alguna
-        regla. Si el módulo pasa todas las comprobaciones, devuelve ``None``.
+        regla, incluidos los bucles y las comprensiones, que no se permiten
+        para evitar ejecuciones potencialmente inseguras. Si el módulo pasa
+        todas las comprobaciones, devuelve ``None``.
         """
         errores: List[str] = []
 
@@ -180,7 +192,7 @@ class ValidadorComportamiento:
 # Visitante interno que aplica las reglas del árbol sintáctico.
 # ----------------------------------------------------------------------
 class _VisitanteComportamiento(ast.NodeVisitor):
-    """Detecta nodos prohibidos, llamadas a funciones no permitidas y
+    """Detecta nodos prohibidos, estructuras de bucles, llamadas a funciones no permitidas y
         llamadas a funciones con cantidad de argumentos incorrectos o
         argumentos repetidos nombrados."""
 
@@ -189,7 +201,14 @@ class _VisitanteComportamiento(ast.NodeVisitor):
 
     # Comprueba que todo nodo sea permitido.
     def generic_visit(self, nodo):
-        if type(nodo) not in _NODOS_PERMITIDOS:
+        if type(nodo) in _ESTRUCTURAS_DE_BUCLE:
+            # Generar error bucle no permitido
+            linea = getattr(nodo, "lineno", "?")
+            self.errores.append(
+                f"Estructura de bucle no permitida: {type(nodo).__name__} "
+                f"(línea {linea})"
+            )
+        elif type(nodo) not in _NODOS_PERMITIDOS:
             # Generar error de nodo no permitido
             linea = getattr(nodo, "lineno", "?")
             self.errores.append(
