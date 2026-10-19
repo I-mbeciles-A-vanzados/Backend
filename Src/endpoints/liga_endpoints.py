@@ -1,6 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from Src.models.ligas import Liga
+
 from ..config.bd import get_db
 from ..config.security import obtener_id_usuario_actual
 from ..schemas.liga_schemas import CrearLigaRequest
@@ -29,3 +31,19 @@ db: Session = Depends(get_db)):
         'nombre_liga': liga.nombre_liga,
         'estado': liga.estado,
     }
+
+@router.get('/ligas', status_code=200)
+async def obtener_ligas_disponibles(usuario_id: int = Depends(obtener_id_usuario_actual), db: Session = Depends(get_db)):
+    ligas = db.query(Liga).all()
+    return [
+        {
+            "nombre_liga": liga.nombre_liga,
+            "duracion_partidos": liga.duracion_partido,
+            "min_equipos": liga.min_equipos,
+            "max_equipos": liga.max_equipos,
+            "es_privada": liga.privada,
+            "contrasena": liga.contrasena,
+            "creador_id": liga.creador_club_id,
+        }
+        for liga in ligas
+    ]
