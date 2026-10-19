@@ -47,7 +47,7 @@ def cliente():
     return TestClient(app)
 
 
-def headers_con_token(usuario_id):
+def headers_con_token(usuario_id: int = 1):
     token = crear_token_de_acceso(
         usuario_id,
         f"usuario{usuario_id}@prueba.com",
@@ -244,3 +244,31 @@ def test_crear_liga_sin_seleccion_devuelve_422(cliente):
 
     assert respuesta.status_code == 422
     assert respuesta.json()["detail"][0]["loc"] == ["body", "seleccion"]
+
+
+def test_get_ligas_devuelve_lista_vacia_si_no_hay_ligas(cliente):
+    respuesta = cliente.get("/ligas", headers=headers_con_token())
+
+    assert respuesta.status_code == 200
+    assert respuesta.json() == []
+
+def test_get_ligas_devuelve_ligas_existentes(cliente):
+    club_id, ids_jugadores, comportamiento_id = preparar_club_con_seleccion()
+    cliente.post(
+        "/Ligas",
+        json=datos_liga(club_id, ids_jugadores, comportamiento_id),
+        headers=headers_con_token(1),
+    )
+
+    respuesta = cliente.get("/ligas", headers=headers_con_token())
+
+    assert respuesta.status_code == 200
+    ligas = respuesta.json()
+    assert len(ligas) == 1
+    assert ligas[0]["nombre_liga"] == "Liga Apertura"
+    assert ligas[0]["duracion_partidos"] == 90
+    assert ligas[0]["min_equipos"] == 3
+    assert ligas[0]["max_equipos"] == 8
+    assert ligas[0]["es_privada"] is False
+    assert ligas[0]["contrasena"] is None
+    assert ligas[0]["creador_id"] == club_id
