@@ -5,7 +5,7 @@ from Src.models.ligas import Liga
 
 from ..config.bd import get_db
 from ..config.security import obtener_id_usuario_actual
-from ..schemas.liga_schemas import CrearLigaRequest
+from ..schemas.liga_schemas import CrearLigaRequest, LigaResponse
 from ..services.liga_services import (
     DatosLigaInvalidosError,
     LigaExistenteError,
@@ -34,7 +34,7 @@ db: Session = Depends(get_db)):
     }
 
 @router.get('/ligas', status_code=200)
-async def obtener_ligas_disponibles(usuario_id: int = Depends(obtener_id_usuario_actual), db: Session = Depends(get_db)):
+async def obtener_ligas_disponibles(usuario_id: int = Depends(obtener_id_usuario_actual), db: Session = Depends(get_db), response_model=list[LigaResponse]):
     ligas = obtener_todas_las_ligas(usuario_id, db)
     return [
         {
