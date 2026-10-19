@@ -48,6 +48,8 @@ def estado_partido():
             jugadores=jugadores,
             arco_propio=arco_propio,
             arco_contrincante=arco_contrincante,
+            nombre_club=f"Club {id_club}",
+            avatar=f"club{id_club}.png",
         )
 
     equipo_1 = crear_equipo(
