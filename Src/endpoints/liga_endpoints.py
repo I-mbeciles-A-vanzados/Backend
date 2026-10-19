@@ -11,6 +11,7 @@ from ..services.liga_services import (
     LigaExistenteError,
     SeleccionInvalidaError,
     crear_liga,
+    obtener_todas_las_ligas,
 )
 
 router = APIRouter()
@@ -34,7 +35,7 @@ db: Session = Depends(get_db)):
 
 @router.get('/ligas', status_code=200)
 async def obtener_ligas_disponibles(usuario_id: int = Depends(obtener_id_usuario_actual), db: Session = Depends(get_db)):
-    ligas = db.query(Liga).all()
+    ligas = obtener_todas_las_ligas(usuario_id, db)
     return [
         {
             "nombre_liga": liga.nombre_liga,
