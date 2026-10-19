@@ -169,3 +169,8 @@ def crear_liga(datos: CrearLigaRequest,usuario_id: int,db: Session) -> Liga:
         raise DatosLigaInvalidosError("No se pudo crear la liga") from error
 
     return liga
+
+
+def obtener_todas_las_ligas(db: Session) -> list[Liga]:
+    ligas = db.query(Liga).all()
+    return ligas
