@@ -35,9 +35,10 @@ db: Session = Depends(get_db)):
 
 @router.get('/ligas', status_code=200)
 async def obtener_ligas_disponibles(usuario_id: int = Depends(obtener_id_usuario_actual), db: Session = Depends(get_db), response_model=list[LigaResponse]):
-    ligas = obtener_todas_las_ligas(usuario_id, db)
+    ligas = obtener_todas_las_ligas(db)
     return [
         {
+            "liga_id": liga.id,
             "nombre_liga": liga.nombre_liga,
             "duracion_partidos": liga.duracion_partido,
             "min_equipos": liga.min_equipos,
