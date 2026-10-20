@@ -1,5 +1,6 @@
 import pytest
 from fastapi.testclient import TestClient
+from unittest.mock import AsyncMock, patch
 
 from Src.app import app
 from Src.config.bd import SessionLocal
@@ -244,3 +245,64 @@ def test_crear_liga_sin_seleccion_devuelve_422(cliente):
 
     assert respuesta.status_code == 422
     assert respuesta.json()["detail"][0]["loc"] == ["body", "seleccion"]
+
+
+def test_crear_liga_emite_evento_nueva_liga(cliente):
+    club_id, ids_jugadores, comportamiento_id = preparar_club_con_seleccion()
+
+    datos = datos_liga(club_id, ids_jugadores, comportamiento_id)
+
+    with patch(
+        "Src.ws.websocket_manager.websocket_manager.broadcast",
+        new_callable=AsyncMock,
+    ) as broadcast_mock:
+
+        respuesta = cliente.post(
+            "/Ligas",
+            json=datos,
+            headers=headers_con_token(1),
+        )
+
+    assert respuesta.status_code == 201
+
+    liga_id = respuesta.json()["liga_id"]
+
+    mensaje_esperado = {
+        "evento": "nueva_liga",
+        "liga_id": liga_id,
+        "nombre_liga": "Liga Apertura",
+        "min_clubes": 3,
+        "max_clubes": 8,
+        "es_privada": False,
+    }
+
+    broadcast_mock.assert_awaited_once_with(mensaje_esperado)
+
+def test_crear_liga_no_emite_evento_si_el_nombre_ya_existe(cliente):
+    club_id, ids_jugadores, comportamiento_id = preparar_club_con_seleccion()
+
+    datos = datos_liga(club_id, ids_jugadores, comportamiento_id)
+
+    # Crear la primera liga.
+    primera_respuesta = cliente.post(
+        "/Ligas",
+        json=datos,
+        headers=headers_con_token(1),
+    )
+
+    assert primera_respuesta.status_code == 201
+
+    # Intentar crear otra liga con el mismo nombre.
+    with patch(
+        "Src.ws.websocket_manager.websocket_manager.broadcast",
+        new_callable=AsyncMock,
+    ) as broadcast_mock:
+
+        segunda_respuesta = cliente.post(
+            "/Ligas",
+            json=datos,
+            headers=headers_con_token(1),
+        )
+
+    assert segunda_respuesta.status_code == 409
+    broadcast_mock.assert_not_awaited()
