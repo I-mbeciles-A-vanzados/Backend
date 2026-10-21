@@ -20,6 +20,25 @@ class SeleccionInvalidaError(Exception):
     pass
 
 
+class LigaNoEncontradaError(Exception):
+    pass
+
+
+class ClubNoEncontradoError(Exception):
+    pass
+
+
+class ClubNoPerteneceALigaError(Exception):
+    pass
+
+
+class LigaIniciadaError(Exception):
+    pass
+
+
+class CreadorNoPuedeAbandonarError(Exception):
+    pass
+
 def _validar_datos_liga(datos: CrearLigaRequest) -> None:
     if not datos.nombre_liga or not datos.nombre_liga.strip():
         raise DatosLigaInvalidosError("El nombre de la liga es obligatorio")
@@ -169,3 +188,69 @@ def crear_liga(datos: CrearLigaRequest,usuario_id: int,db: Session) -> Liga:
         raise DatosLigaInvalidosError("No se pudo crear la liga") from error
 
     return liga
+
+def abandonar_liga(
+    liga_id: int,
+    club_id: int,
+    usuario_id: int,
+    db: Session,
+) -> list[int]:
+    liga = db.get(Liga, liga_id)
+
+    if liga is None:
+        raise LigaNoEncontradaError("La liga no existe")
+
+    if liga.estado.lower() == "iniciada":
+        raise LigaIniciadaError("La liga ya fue iniciada")
+
+    club = db.get(Club, club_id)
+
+    if club is None:
+        raise ClubNoEncontradoError("El club no existe")
+
+    if liga.creador_club_id == club_id:
+        raise CreadorNoPuedeAbandonarError(
+            "El creador de la liga no puede abandonarla" # ver
+        )
+
+    relacion = (
+        db.query(ClubesEnLiga)
+        .filter(
+            ClubesEnLiga.liga_id == liga_id,
+            ClubesEnLiga.club_id == club_id,
+        )
+        .first()
+    )
+
+    if relacion is None:
+        raise ClubNoPerteneceALigaError(
+            "El club no pertenece a la liga"
+        )
+
+    clubes_restantes = [
+        registro.club_id
+        for registro in (
+            db.query(ClubesEnLiga)
+            .filter(
+                ClubesEnLiga.liga_id == liga_id,
+                ClubesEnLiga.club_id != club_id,
+            )
+            .all()
+        )
+    ]
+
+    try:
+        db.query(SeleccionLiga).filter(
+            SeleccionLiga.liga_id == liga_id,
+            SeleccionLiga.club_id == club_id,
+        ).delete(synchronize_session=False)
+
+        db.delete(relacion)
+        db.commit()
+    except SQLAlchemyError as error:
+        db.rollback()
+        raise DatosLigaInvalidosError(
+            "No se pudo abandonar la liga"
+        ) from error
+
+    return clubes_restantes
