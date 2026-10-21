@@ -14,6 +14,7 @@ from Src.services.liga_services import (
 	LigaExistenteError,
 	SeleccionInvalidaError,
 	crear_liga,
+	obtener_todas_las_ligas,
 )
 
 
@@ -231,6 +232,7 @@ def test_obtener_todas_las_ligas_devuelve_lista_de_ligas():
 			privada=False,
 			contrasena=None,
 			creador_club_id=10,
+			estado = "ABIERTA",
 		),
 		SimpleNamespace(
 			id=2,
@@ -241,10 +243,9 @@ def test_obtener_todas_las_ligas_devuelve_lista_de_ligas():
 			privada=True,
 			contrasena="secreta",
 			creador_club_id=20,
+			estado = "ABIERTA",
 		),
 	]
-
-	from Src.services.liga_services import obtener_todas_las_ligas
 
 	ligas = obtener_todas_las_ligas(db)
 
@@ -263,3 +264,5 @@ def test_obtener_todas_las_ligas_devuelve_lista_de_ligas():
 	assert ligas[1].contrasena == "secreta"
 	assert ligas[0].creador_club_id == 10
 	assert ligas[1].creador_club_id == 20
+	assert ligas[0].estado == "ABIERTA"
+	assert ligas[1].estado == "ABIERTA"

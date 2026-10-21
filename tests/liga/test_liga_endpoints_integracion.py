@@ -266,9 +266,10 @@ def test_get_ligas_devuelve_ligas_existentes(cliente):
     ligas = respuesta.json()
     assert len(ligas) == 1
     assert ligas[0]["nombre_liga"] == "Liga Apertura"
-    assert ligas[0]["duracion_partidos"] == 90
+    assert ligas[0]["duracion_partido"] == 90
     assert ligas[0]["min_equipos"] == 3
     assert ligas[0]["max_equipos"] == 8
     assert ligas[0]["es_privada"] is False
     assert ligas[0]["contrasena"] is None
     assert ligas[0]["creador_id"] == club_id
+    assert ligas[0]["estado"] == "ABIERTA"

@@ -31,3 +31,4 @@ class LigaResponse(BaseModel):
     es_privada: bool
     contrasena: str | None = None
     creador_id: int
+    estado: str
