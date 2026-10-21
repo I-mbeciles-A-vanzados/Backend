@@ -183,7 +183,7 @@ def unirse_liga(
     liga_id: int,
     usuario_id: int,
     db: Session,
-) -> Liga:
+) -> None:
     liga = db.get(Liga, liga_id)
     if liga is None:
         raise LigaNoExisteError("La liga no existe")
@@ -239,11 +239,8 @@ def unirse_liga(
                 )
             )
         db.commit()
-        db.refresh(liga)
     except SQLAlchemyError as error:
         db.rollback()
         raise DatosLigaInvalidosError(
             "No se pudo guardar la inscripción en la liga"
         ) from error
-
-    return liga
