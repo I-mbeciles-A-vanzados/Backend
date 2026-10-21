@@ -1,14 +1,18 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
 from ..config.bd import get_db
 from ..config.security import obtener_id_usuario_actual
-from ..schemas.liga_schemas import CrearLigaRequest
+from ..schemas.liga_schemas import CrearLigaRequest, UnirseLigaRequest
 from ..services.liga_services import (
     DatosLigaInvalidosError,
+    AccesoLigaDenegadoError,
+    LigaNoDisponibleError,
     LigaExistenteError,
     SeleccionInvalidaError,
+    LigaNoExisteError,
     crear_liga,
+    unirse_liga,
 )
 
 router = APIRouter()
@@ -29,3 +33,20 @@ db: Session = Depends(get_db)):
         'nombre_liga': liga.nombre_liga,
         'estado': liga.estado,
     }
+
+@router.put('/Liga/{liga_id}/unirse', status_code=200)
+async def unirse_liga_endpoint(liga_id: int,datos: UnirseLigaRequest,usuario_id: int = Depends(obtener_id_usuario_actual),
+    db: Session = Depends(get_db)
+):
+    try:
+        unirse_liga(datos, liga_id, usuario_id, db)
+    except LigaNoExisteError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    except AccesoLigaDenegadoError as error:
+        raise HTTPException(status_code=403, detail=str(error))
+    except LigaNoDisponibleError as error:
+        raise HTTPException(status_code=409, detail=str(error))
+    except (DatosLigaInvalidosError, SeleccionInvalidaError) as error:
+        raise HTTPException(status_code=422, detail=str(error))
+
+    return Response(status_code=200)
