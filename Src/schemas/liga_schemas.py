@@ -20,3 +20,8 @@ class CrearLigaRequest(BaseModel):
     contrasena: str | None = None
     club_id: int
     seleccion: SeleccionClubRequest
+
+class UnirseLigaRequest(BaseModel):
+    club_id: int
+    contrasena: str | None = None
+    seleccion: SeleccionClubRequest
