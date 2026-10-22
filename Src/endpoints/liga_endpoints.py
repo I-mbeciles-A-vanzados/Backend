@@ -7,6 +7,8 @@ from ..schemas.liga_schemas import CrearLigaRequest, UnirseLigaRequest
 from ..services.liga_services import (
     DatosLigaInvalidosError,
     AccesoLigaDenegadoError,
+    ContrasenaLigaIncorrectaError,
+    LigaIniciadaError,
     LigaNoDisponibleError,
     LigaExistenteError,
     SeleccionInvalidaError,
@@ -42,6 +44,10 @@ async def unirse_liga_endpoint(liga_id: int,datos: UnirseLigaRequest,usuario_id:
         unirse_liga(datos, liga_id, usuario_id, db)
     except LigaNoExisteError as error:
         raise HTTPException(status_code=404, detail=str(error))
+    except ContrasenaLigaIncorrectaError as error:
+        raise HTTPException(status_code=401, detail=str(error))
+    except LigaIniciadaError as error:
+        raise HTTPException(status_code=400, detail=str(error))
     except AccesoLigaDenegadoError as error:
         raise HTTPException(status_code=403, detail=str(error))
     except LigaNoDisponibleError as error:

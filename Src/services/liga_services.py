@@ -26,6 +26,12 @@ class LigaNoDisponibleError(Exception):
 class AccesoLigaDenegadoError(Exception):
     pass
 
+class ContrasenaLigaIncorrectaError(Exception):
+    pass
+
+class LigaIniciadaError(Exception):
+    pass
+
 
 def _validar_datos_liga(datos: CrearLigaRequest) -> None:
     if not datos.nombre_liga or not datos.nombre_liga.strip():
@@ -186,7 +192,7 @@ def unirse_liga(
 ) -> None:
     liga = db.get(Liga, liga_id)
     if liga is None:
-        raise LigaNoExisteError("La liga no existe")
+        raise LigaNoExisteError("La liga no existe.")
 
     club = db.get(Club, datos.club_id)
     if club is None or club.id_usuario != usuario_id:
@@ -195,10 +201,10 @@ def unirse_liga(
         )
 
     if liga.privada and datos.contrasena != liga.contrasena:
-        raise AccesoLigaDenegadoError("Contraseña incorrecta")
+        raise ContrasenaLigaIncorrectaError("Contraseña de liga incorrecta.")
 
     if liga.estado != "ABIERTA":
-        raise LigaNoDisponibleError("La liga no está disponible para unirse")
+        raise LigaIniciadaError("La liga está iniciada.")
 
     if (
         db.query(ClubesEnLiga)
@@ -209,13 +215,13 @@ def unirse_liga(
         .first()
         is not None
     ):
-        raise LigaNoDisponibleError("El club ya pertenece a esta liga")
+        raise LigaNoDisponibleError("El club ya pertenece a la liga.")
 
     equipos_inscritos = (
         db.query(ClubesEnLiga).filter(ClubesEnLiga.liga_id == liga.id).count()
     )
     if equipos_inscritos >= liga.max_equipos:
-        raise LigaNoDisponibleError("La liga ya alcanzó el máximo de equipos")
+        raise LigaNoDisponibleError("La liga está llena.")
 
     _validar_seleccion(datos.seleccion, club.id, usuario_id, db)
 
