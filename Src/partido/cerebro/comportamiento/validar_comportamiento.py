@@ -58,6 +58,7 @@ _NODOS_PERMITIDOS = {
     ast.BoolOp,
     ast.BinOp,
     ast.UnaryOp,
+    ast.Subscript,
     # operadores
     ast.Add,
     ast.Sub,
