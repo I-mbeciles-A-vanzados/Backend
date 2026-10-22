@@ -12,9 +12,12 @@ from Src.schemas.liga_schemas import (
 )
 from Src.models.ligas import ClubesEnLiga, SeleccionLiga
 from Src.services.liga_services import (
+	AccesoLigaDenegadoError,
 	ContrasenaLigaIncorrectaError,
 	DatosLigaInvalidosError,
 	LigaExistenteError,
+	LigaIniciadaError,
+	LigaNoExisteError,
 	LigaNoDisponibleError,
 	SeleccionInvalidaError,
 	crear_liga,
@@ -286,6 +289,52 @@ def test_unirse_liga_verifica_contrasena_de_liga_privada():
 	db.commit.assert_not_called()
 
 
+def test_unirse_liga_rechaza_liga_inexistente():
+	db = MagicMock()
+	db.get.return_value = None
+
+	with pytest.raises(LigaNoExisteError, match="La liga no existe"):
+		unirse_liga(crear_datos_union(), 7, 1, db)
+
+
+@pytest.mark.parametrize(
+	"club",
+	[None, SimpleNamespace(id=20, id_usuario=2)],
+)
+def test_unirse_liga_rechaza_club_inexistente_o_de_otro_usuario(club):
+	db, _ = preparar_db_union()
+	db.get.side_effect = [SimpleNamespace(
+		id=7,
+		privada=False,
+		contrasena=None,
+		estado="ABIERTA",
+		max_equipos=8,
+	), club]
+
+	with pytest.raises(AccesoLigaDenegadoError, match="no existe o no pertenece"):
+		unirse_liga(crear_datos_union(), 7, 1, db)
+
+
+def test_unirse_liga_rechaza_liga_iniciada():
+	db, liga = preparar_db_union()
+	liga.estado = "EN_CURSO"
+
+	with pytest.raises(LigaIniciadaError, match="La liga está iniciada"):
+		unirse_liga(crear_datos_union(), 7, 1, db)
+
+
+def test_unirse_liga_rechaza_liga_llena():
+	db, liga = preparar_db_union()
+	db.query.side_effect = None
+	membresias = MagicMock()
+	membresias.filter.return_value.first.return_value = None
+	membresias.filter.return_value.count.return_value = liga.max_equipos
+	db.query.return_value = membresias
+
+	with pytest.raises(LigaNoDisponibleError, match="La liga está llena"):
+		unirse_liga(crear_datos_union(), 7, 1, db)
+
+
 def test_unirse_liga_guarda_club_y_seleccion():
 	db, liga = preparar_db_union()
 
@@ -305,3 +354,16 @@ def test_unirse_liga_rechaza_club_ya_inscrito():
 
 	with pytest.raises(LigaNoDisponibleError, match="ya pertenece a la liga"):
 		unirse_liga(crear_datos_union(), 7, 1, db)
+
+
+def test_unirse_liga_hace_rollback_si_falla_la_persistencia():
+	db, _ = preparar_db_union()
+	db.commit.side_effect = SQLAlchemyError("fallo de base de datos")
+
+	with pytest.raises(
+		DatosLigaInvalidosError,
+		match="No se pudo guardar la inscripción en la liga",
+	):
+		unirse_liga(crear_datos_union(), 7, 1, db)
+
+	db.rollback.assert_called_once()
