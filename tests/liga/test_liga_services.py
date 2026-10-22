@@ -14,6 +14,7 @@ from Src.services.liga_services import (
 	LigaExistenteError,
 	SeleccionInvalidaError,
 	crear_liga,
+	obtener_todas_las_ligas,
 )
 
 
@@ -217,3 +218,51 @@ def test_crear_liga_hace_rollback_si_falla_la_persistencia():
 		crear_liga(crear_datos_liga(), 1, db)
 
 	db.rollback.assert_called_once()
+
+
+def test_obtener_todas_las_ligas_devuelve_lista_de_ligas():
+	db = MagicMock()
+	db.query.return_value.all.return_value = [
+		SimpleNamespace(
+			id=1,
+			nombre_liga="Liga 1",
+			duracion_partidos=90,
+			min_equipos=3,
+			max_equipos=8,
+			privada=False,
+			contrasena=None,
+			creador_club_id=10,
+			estado = "ABIERTA",
+		),
+		SimpleNamespace(
+			id=2,
+			nombre_liga="Liga 2",
+			duracion_partidos=60,
+			min_equipos=4,
+			max_equipos=10,
+			privada=True,
+			contrasena="secreta",
+			creador_club_id=20,
+			estado = "ABIERTA",
+		),
+	]
+
+	ligas = obtener_todas_las_ligas(db)
+
+	assert len(ligas) == 2
+	assert ligas[0].nombre_liga == "Liga 1"
+	assert ligas[1].nombre_liga == "Liga 2"
+	assert ligas[0].duracion_partidos == 90
+	assert ligas[1].duracion_partidos == 60
+	assert ligas[0].min_equipos == 3
+	assert ligas[1].min_equipos == 4
+	assert ligas[0].max_equipos == 8
+	assert ligas[1].max_equipos == 10
+	assert ligas[0].privada is False
+	assert ligas[1].privada is True
+	assert ligas[0].contrasena is None
+	assert ligas[1].contrasena == "secreta"
+	assert ligas[0].creador_club_id == 10
+	assert ligas[1].creador_club_id == 20
+	assert ligas[0].estado == "ABIERTA"
+	assert ligas[1].estado == "ABIERTA"
