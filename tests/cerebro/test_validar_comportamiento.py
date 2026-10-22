@@ -179,3 +179,16 @@ def test_rechaza_argumentos_con_nombre_repetidos(validador):
 
     with pytest.raises(ErrorValidacionComportamiento, match="Argumento repetido"):
         validador.validar_modulo(codigo)
+
+def test_acepta_acceso_a_coordenadas_con_subindice(validador):
+    codigo = (
+        "def comportamiento():\n"
+        "    pos = obtener_mi_posicion()\n"
+        "    pelota = obtener_posicion_pelota()\n"
+        "    distancia_x = abs(pos[0] - pelota[0])\n"
+        "    distancia_y = abs(pos[1] - pelota[1])\n"
+    )
+
+    # Si ast.Subscript fue agregado correctamente a _NODOS_PERMITIDOS,
+    # la validación debe pasar sin levantar excepciones.
+    assert validador.validar_modulo(codigo) is None
