@@ -5,18 +5,31 @@ from ..models.club import Club
 from ..models.comportamiento import Comportamiento
 from ..models.jugador import Jugador
 from ..models.ligas import ClubesEnLiga, Liga, SeleccionLiga
-from ..schemas.liga_schemas import CrearLigaRequest
+from ..schemas.liga_schemas import CrearLigaRequest, UnirseLigaRequest
 
 
 class DatosLigaInvalidosError(Exception):
     pass
 
-
 class LigaExistenteError(Exception):
     pass
 
-
 class SeleccionInvalidaError(Exception):
+    pass
+
+class LigaNoExisteError(Exception):
+    pass
+
+class LigaNoDisponibleError(Exception):
+    pass
+
+class AccesoLigaDenegadoError(Exception):
+    pass
+
+class ContrasenaLigaIncorrectaError(Exception):
+    pass
+
+class LigaIniciadaError(Exception):
     pass
 
 
@@ -171,6 +184,72 @@ def crear_liga(datos: CrearLigaRequest,usuario_id: int,db: Session) -> Liga:
     return liga
 
 
+def unirse_liga(
+    datos: UnirseLigaRequest,
+    liga_id: int,
+    usuario_id: int,
+    db: Session,
+) -> None:
+    liga = db.get(Liga, liga_id)
+    if liga is None:
+        raise LigaNoExisteError("La liga no existe.")
+
+    club = db.get(Club, datos.club_id)
+    if club is None or club.id_usuario != usuario_id:
+        raise AccesoLigaDenegadoError(
+            "El club no existe o no pertenece al usuario autenticado"
+        )
+
+    if liga.privada and datos.contrasena != liga.contrasena:
+        raise ContrasenaLigaIncorrectaError("Contraseña de liga incorrecta.")
+
+    if liga.estado != "ABIERTA":
+        raise LigaIniciadaError("La liga está iniciada.")
+
+    if (
+        db.query(ClubesEnLiga)
+        .filter(
+            ClubesEnLiga.liga_id == liga.id,
+            ClubesEnLiga.club_id == club.id,
+        )
+        .first()
+        is not None
+    ):
+        raise LigaNoDisponibleError("El club ya pertenece a la liga.")
+
+    equipos_inscritos = (
+        db.query(ClubesEnLiga).filter(ClubesEnLiga.liga_id == liga.id).count()
+    )
+    if equipos_inscritos >= liga.max_equipos:
+        raise LigaNoDisponibleError("La liga está llena.")
+
+    _validar_seleccion(datos.seleccion, club.id, usuario_id, db)
+
+    try:
+        db.add(
+            ClubesEnLiga(
+                liga_id=liga.id,
+                club_id=club.id,
+                es_creador=False,
+            )
+        )
+
+        for jugador in datos.seleccion.titulares + datos.seleccion.suplentes:
+            db.add(
+                SeleccionLiga(
+                    liga_id=liga.id,
+                    club_id=club.id,
+                    jugador_id=jugador.id_jugador,
+                    es_titular=jugador in datos.seleccion.titulares,
+                    id_comportamiento=jugador.id_comportamiento,
+                )
+            )
+        db.commit()
+    except SQLAlchemyError as error:
+        db.rollback()
+        raise DatosLigaInvalidosError(
+            "No se pudo guardar la inscripción en la liga"
+        ) from error
 def obtener_todas_las_ligas(db: Session) -> list[Liga]:
     ligas = db.query(Liga).all()
     return ligas
