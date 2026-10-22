@@ -1,10 +1,12 @@
+from copy import error
+
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from ..models.club import Club
 from ..models.comportamiento import Comportamiento
 from ..models.jugador import Jugador
-from ..models.ligas import ClubesEnLiga, Liga, SeleccionLiga
+from ..models.ligas import ClubesEnLiga, Liga, SeleccionLiga, EstadoLiga
 from ..schemas.liga_schemas import CrearLigaRequest
 
 
@@ -13,6 +15,10 @@ class DatosLigaInvalidosError(Exception):
 
 
 class LigaExistenteError(Exception):
+    pass
+
+
+class LigaNoAbandobaleError(Exception):
     pass
 
 
@@ -189,29 +195,25 @@ def crear_liga(datos: CrearLigaRequest,usuario_id: int,db: Session) -> Liga:
 
     return liga
 
-def abandonar_liga(
-    liga_id: int,
-    club_id: int,
-    usuario_id: int,
-    db: Session,
-) -> list[int]:
-    liga = db.get(Liga, liga_id)
 
+def abandonar_liga(liga_id: int, club_id: int, usuario_id: int, db: Session):
+    liga = db.get(Liga, liga_id)
     if liga is None:
         raise LigaNoEncontradaError("La liga no existe")
 
-    if liga.estado.lower() == "iniciada":
-        raise LigaIniciadaError("La liga ya fue iniciada")
+    # solo se puede abandonar la liga esta ABIERTA o LLENA
+    if liga.estado not in (EstadoLiga.ABIERTA.value, EstadoLiga.LLENA.value):
+        raise LigaNoAbandobaleError(f"No se puede abanonar una liga en estado '{liga.estado}'")
 
     club = db.get(Club, club_id)
-
     if club is None:
         raise ClubNoEncontradoError("El club no existe")
 
     if liga.creador_club_id == club_id:
-        raise CreadorNoPuedeAbandonarError(
-            "El creador de la liga no puede abandonarla" # ver
-        )
+        raise CreadorNoPuedeAbandonarError("El creador de la liga no puede abandonarla")
+
+    if club.id_usuario != usuario_id:
+        raise DatosLigaInvalidosError("El club no pertenece al usuario")
 
     relacion = (
         db.query(ClubesEnLiga)
@@ -223,21 +225,7 @@ def abandonar_liga(
     )
 
     if relacion is None:
-        raise ClubNoPerteneceALigaError(
-            "El club no pertenece a la liga"
-        )
-
-    clubes_restantes = [
-        registro.club_id
-        for registro in (
-            db.query(ClubesEnLiga)
-            .filter(
-                ClubesEnLiga.liga_id == liga_id,
-                ClubesEnLiga.club_id != club_id,
-            )
-            .all()
-        )
-    ]
+        raise ClubNoPerteneceALigaError("El club no pertenece a la liga")
 
     try:
         db.query(SeleccionLiga).filter(
@@ -246,11 +234,20 @@ def abandonar_liga(
         ).delete(synchronize_session=False)
 
         db.delete(relacion)
+        db.flush()
+
+    # si estaba LLENA y ahora hay lugar, vuelve a estar ABIERTA
+        cantidad_clubes = (
+            db.query(ClubesEnLiga)
+            .filter(ClubesEnLiga.liga_id == liga_id)
+            .count()
+        )
+
+        if liga.estado == EstadoLiga.LLENA.value and cantidad_clubes < liga.max_equipos:
+            liga.estado = EstadoLiga.ABIERTA.value
+    
         db.commit()
     except SQLAlchemyError as error:
         db.rollback()
-        raise DatosLigaInvalidosError(
-            "No se pudo abandonar la liga"
-        ) from error
-
-    return clubes_restantes
+        raise DatosLigaInvalidosError("No se pudo abandonar la liga") from error
+   
