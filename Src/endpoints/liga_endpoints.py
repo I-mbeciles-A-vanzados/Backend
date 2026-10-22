@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from ..config.bd import get_db
 from ..config.security import obtener_id_usuario_actual
-from ..schemas.liga_schemas import CrearLigaRequest,
+from ..schemas.liga_schemas import CrearLigaRequest
 from ..services.liga_services import (
     DatosLigaInvalidosError,
     LigaExistenteError,
@@ -13,6 +13,9 @@ from ..services.liga_services import (
     LigaNoEncontradaError,
     ClubNoEncontradoError,
     ClubNoPerteneceALigaError,
+    CreadorNoPuedeAbandonarError,
+    LigaNoAbandobaleError,
+    LigaIniciadaError
 )
 
 router = APIRouter()
@@ -45,5 +48,11 @@ async def abandonar_liga_endpoint(liga_id: int, club_id: int, usuario_id: int = 
         raise HTTPException(status_code=404, detail='Club no encontrado')
     except ClubNoPerteneceALigaError:
         raise HTTPException(status_code=400, detail='El club no pertenece a la liga')
+    except CreadorNoPuedeAbandonarError:
+        raise HTTPException(status_code=409, detail='El creador de la liga no puede abandonarla')
+    except LigaNoAbandobaleError as error:
+        raise HTTPException(status_code=409, detail=str(error))
+    except DatosLigaInvalidosError as error:
+        raise HTTPException(status_code=400, detail=str(error))
 
     return {'message': 'Abandonaste la liga exitosamente'}
