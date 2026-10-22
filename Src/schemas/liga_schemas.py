@@ -25,3 +25,14 @@ class UnirseLigaRequest(BaseModel):
     club_id: int
     contrasena: str | None = None
     seleccion: SeleccionClubRequest
+
+class LigaResponse(BaseModel):
+    liga_id: int
+    nombre_liga: str
+    duracion_partido: int
+    min_equipos: int
+    max_equipos: int
+    es_privada: bool
+    contrasena: str | None = None
+    creador_id: int
+    estado: str

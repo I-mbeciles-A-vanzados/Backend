@@ -1,9 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
+from Src.models.ligas import Liga
+
 from ..config.bd import get_db
 from ..config.security import obtener_id_usuario_actual
-from ..schemas.liga_schemas import CrearLigaRequest, UnirseLigaRequest
+from ..schemas.liga_schemas import CrearLigaRequest, UnirseLigaRequest, LigaResponse
 from ..services.liga_services import (
     DatosLigaInvalidosError,
     AccesoLigaDenegadoError,
@@ -15,6 +17,7 @@ from ..services.liga_services import (
     LigaNoExisteError,
     crear_liga,
     unirse_liga,
+    obtener_todas_las_ligas,
 )
 
 router = APIRouter()
@@ -56,3 +59,20 @@ async def unirse_liga_endpoint(liga_id: int,datos: UnirseLigaRequest,usuario_id:
         raise HTTPException(status_code=422, detail=str(error))
 
     return Response(status_code=200)
+@router.get('/ligas', status_code=200, response_model=list[LigaResponse])
+async def obtener_ligas_disponibles(usuario_id: int = Depends(obtener_id_usuario_actual), db: Session = Depends(get_db)):
+    ligas = obtener_todas_las_ligas(db)
+    return [
+        {
+            "liga_id": liga.id,
+            "nombre_liga": liga.nombre_liga,
+            "duracion_partido": liga.duracion_partido,
+            "min_equipos": liga.min_equipos,
+            "max_equipos": liga.max_equipos,
+            "es_privada": liga.privada,
+            "contrasena": liga.contrasena,
+            "creador_id": liga.creador_club_id,
+            "estado": liga.estado,
+        }
+        for liga in ligas
+    ]

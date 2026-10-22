@@ -250,3 +250,6 @@ def unirse_liga(
         raise DatosLigaInvalidosError(
             "No se pudo guardar la inscripción en la liga"
         ) from error
+def obtener_todas_las_ligas(db: Session) -> list[Liga]:
+    ligas = db.query(Liga).all()
+    return ligas
