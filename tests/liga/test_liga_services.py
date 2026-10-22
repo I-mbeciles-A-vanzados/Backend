@@ -8,12 +8,17 @@ from Src.schemas.liga_schemas import (
 	CrearLigaRequest,
 	JugadorSeleccionRequest,
 	SeleccionClubRequest,
+	UnirseLigaRequest,
 )
+from Src.models.ligas import ClubesEnLiga, SeleccionLiga
 from Src.services.liga_services import (
+	ContrasenaLigaIncorrectaError,
 	DatosLigaInvalidosError,
 	LigaExistenteError,
+	LigaNoDisponibleError,
 	SeleccionInvalidaError,
 	crear_liga,
+	unirse_liga,
 )
 
 
@@ -79,11 +84,11 @@ def test_crear_liga_guarda_liga_y_seleccion_correctamente():
 	db.refresh.assert_called_once_with(resultado)
 
 	registros = [llamada.args[0] for llamada in db.add.call_args_list]
-	assert sum(registro.__class__.__name__ == "ClubesEnLiga" for registro in registros) == 1
+	assert sum(isinstance(registro, ClubesEnLiga) for registro in registros) == 1
 	selecciones = [
 		registro
 		for registro in registros
-		if registro.__class__.__name__ == "SeleccionLiga"
+		if isinstance(registro, SeleccionLiga)
 	]
 	assert len(selecciones) == 6
 	assert sum(seleccion.es_titular for seleccion in selecciones) == 3
@@ -217,3 +222,86 @@ def test_crear_liga_hace_rollback_si_falla_la_persistencia():
 		crear_liga(crear_datos_liga(), 1, db)
 
 	db.rollback.assert_called_once()
+
+
+def crear_datos_union(club_id=20, contrasena=None):
+	return UnirseLigaRequest(
+		club_id=club_id,
+		contrasena=contrasena,
+		seleccion={
+			"titulares": [
+				{"id_jugador": jugador_id, "id_comportamiento": 1}
+				for jugador_id in (1, 2, 3)
+			],
+			"suplentes": [
+				{"id_jugador": jugador_id}
+				for jugador_id in (4, 5, 6)
+			]
+		}
+	)
+
+
+def preparar_db_union(privada=False, contrasena=None):
+	db = MagicMock()
+	liga = SimpleNamespace(
+		id=7,
+		privada=privada,
+		contrasena=contrasena,
+		estado="ABIERTA",
+		max_equipos=8
+	)
+	club = SimpleNamespace(id=20, id_usuario=1)
+	db.get.side_effect = [liga, club]
+
+	membresias = MagicMock()
+	membresias.filter.return_value.first.return_value = None
+	membresias.filter.return_value.count.return_value = 1
+	consulta_jugadores = MagicMock()
+	consulta_jugadores.filter.return_value.all.return_value = [
+		SimpleNamespace(id=jugador_id, id_club=20)
+		for jugador_id in range(1, 7)
+	]
+	consulta_comportamientos = MagicMock()
+	consulta_comportamientos.filter.return_value.all.return_value = [
+		SimpleNamespace(id=1, id_usuario=1)
+	]
+	db.query.side_effect = [
+		membresias,
+		membresias,
+		consulta_jugadores,
+		consulta_comportamientos
+	]
+	return db, liga
+
+
+def test_unirse_liga_verifica_contrasena_de_liga_privada():
+	db, _ = preparar_db_union(privada=True, contrasena="secreta")
+
+	with pytest.raises(
+		ContrasenaLigaIncorrectaError,
+		match="Contraseña de liga incorrecta",
+	):
+		unirse_liga(crear_datos_union(contrasena="incorrecta"), 7, 1, db)
+
+	db.commit.assert_not_called()
+
+
+def test_unirse_liga_guarda_club_y_seleccion():
+	db, liga = preparar_db_union()
+
+	resultado = unirse_liga(crear_datos_union(), 7, 1, db)
+
+	assert resultado is None
+	db.commit.assert_called_once_with()
+	registros = [llamada.args[0] for llamada in db.add.call_args_list]
+	assert sum(isinstance(registro, ClubesEnLiga) for registro in registros) == 1
+	assert sum(isinstance(registro, SeleccionLiga) for registro in registros) == 6
+
+
+def test_unirse_liga_rechaza_club_ya_inscrito():
+	db, _ = preparar_db_union()
+	db.query.side_effect = None
+	db.query.return_value.filter.return_value.first.return_value = SimpleNamespace(id=1)
+
+	with pytest.raises(LigaNoDisponibleError, match="ya pertenece a la liga"):
+		unirse_liga(crear_datos_union(), 7, 1, db)
