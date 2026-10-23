@@ -10,12 +10,17 @@ from Src.schemas.liga_schemas import (
 	SeleccionClubRequest,
 )
 from Src.services.liga_services import (
-	DatosLigaInvalidosError,
-	LigaExistenteError,
-	SeleccionInvalidaError,
-	crear_liga,
+    DatosLigaInvalidosError,
+    LigaExistenteError,
+    SeleccionInvalidaError,
+    LigaNoEncontradaError,
+    ClubNoEncontradoError,
+    LigaNoAbandobaleError,
+    CreadorNoPuedeAbandonarError,
+    ClubNoPerteneceALigaError,
+    crear_liga,
+    abandonar_liga,
 )
-
 
 def crear_datos_liga():
 	return CrearLigaRequest(
@@ -65,6 +70,53 @@ def preparar_db_valida():
 		consulta_liga,
 	]
 	return db
+
+
+def preparar_db_abandono(
+    estado="ABIERTA",
+    usuario_club=1,
+    creador_club_id=10,
+    relacion_existente=True,
+    cantidad_clubes=2,
+):
+    db = MagicMock()
+
+    liga = SimpleNamespace(
+        id=1,
+        estado=estado,
+        creador_club_id=creador_club_id,
+        max_equipos=8,
+    )
+
+    club = SimpleNamespace(
+        id=20,
+        id_usuario=usuario_club,
+    )
+
+    relacion = (
+        SimpleNamespace(liga_id=1, club_id=20)
+        if relacion_existente
+        else None
+    )
+
+    db.get.side_effect = [liga, club]
+
+    consulta_relacion = MagicMock()
+    consulta_relacion.filter.return_value.first.return_value = relacion
+
+    consulta_seleccion = MagicMock()
+    consulta_seleccion.filter.return_value.delete.return_value = 1
+
+    consulta_cantidad = MagicMock()
+    consulta_cantidad.filter.return_value.count.return_value = cantidad_clubes
+
+    db.query.side_effect = [
+        consulta_relacion,
+        consulta_seleccion,
+        consulta_cantidad,
+    ]
+
+    return db, liga, relacion
 
 
 def test_crear_liga_guarda_liga_y_seleccion_correctamente():
@@ -217,3 +269,94 @@ def test_crear_liga_hace_rollback_si_falla_la_persistencia():
 		crear_liga(crear_datos_liga(), 1, db)
 
 	db.rollback.assert_called_once()
+
+
+
+def test_abandonar_liga_elimina_relacion_y_seleccion():
+    db, liga, relacion = preparar_db_abandono()
+
+    abandonar_liga(1, 20, 1, db)
+
+    db.delete.assert_called_once_with(relacion)
+    db.flush.assert_called_once_with()
+    db.commit.assert_called_once_with()
+    db.rollback.assert_not_called()
+
+
+
+def test_abandonar_liga_rechaza_liga_inexistente():
+    db = MagicMock()
+    db.get.return_value = None
+
+    with pytest.raises(
+        LigaNoEncontradaError,
+        match="La liga no existe",
+    ):
+        abandonar_liga(1, 20, 1, db)
+
+    db.query.assert_not_called()
+    db.commit.assert_not_called()
+
+
+
+def test_abandonar_liga_rechaza_estado_no_permitido():
+    db = MagicMock()
+    db.get.return_value = SimpleNamespace(
+        id=1,
+        estado="FINALIZADA",
+        creador_club_id=10,
+        max_equipos=8,
+    )
+
+    with pytest.raises(LigaNoAbandobaleError):
+        abandonar_liga(1, 20, 1, db)
+
+    db.query.assert_not_called()
+    db.commit.assert_not_called()
+
+
+def test_abandonar_liga_rechaza_al_club_creador():
+    db = MagicMock()
+
+    liga = SimpleNamespace(
+        id=1,
+        estado="ABIERTA",
+        creador_club_id=20,
+        max_equipos=8,
+    )
+
+    club = SimpleNamespace(id=20, id_usuario=1)
+    db.get.side_effect = [liga, club]
+
+    with pytest.raises(CreadorNoPuedeAbandonarError):
+        abandonar_liga(1, 20, 1, db)
+
+    db.query.assert_not_called()
+    db.commit.assert_not_called()
+
+
+def test_abandonar_liga_reabre_liga_llena_si_queda_lugar():
+    db, liga, _ = preparar_db_abandono(
+        estado="LLENA",
+        cantidad_clubes=7,
+    )
+
+    abandonar_liga(1, 20, 1, db)
+
+    assert liga.estado == "ABIERTA"
+    db.commit.assert_called_once_with()
+
+
+def test_abandonar_liga_hace_rollback_si_falla_el_commit():
+    db, _, _ = preparar_db_abandono()
+    db.commit.side_effect = SQLAlchemyError(
+        "Fallo de base de datos"
+    )
+
+    with pytest.raises(
+        DatosLigaInvalidosError,
+        match="No se pudo abandonar la liga",
+    ):
+        abandonar_liga(1, 20, 1, db)
+
+    db.rollback.assert_called_once_with()

@@ -244,3 +244,148 @@ def test_crear_liga_sin_seleccion_devuelve_422(cliente):
 
     assert respuesta.status_code == 422
     assert respuesta.json()["detail"][0]["loc"] == ["body", "seleccion"]
+
+
+# helper que luego paso a confest.py cuando se mergee
+def preparar_liga_para_abandono(
+    cliente,
+    agregar_club_secundario=True,
+):
+    # usuario 1 crea la liga
+    club_creador_id, ids_jugadores, comportamiento_id = (
+        preparar_club_con_seleccion(1)
+    )
+
+    # El usuario 2 tendrá otro club que podra abandonar la liga
+    club_secundario_id, _, _ = preparar_club_con_seleccion(2)
+
+    respuesta = cliente.post(
+        "/Ligas",
+        json=datos_liga(
+            club_creador_id,
+            ids_jugadores,
+            comportamiento_id,
+        ),
+        headers=headers_con_token(1),
+    )
+
+    assert respuesta.status_code == 201
+    liga_id = respuesta.json()["liga_id"]
+
+    db = SessionLocal()
+    try:
+        if agregar_club_secundario:
+            db.add(
+                ClubesEnLiga(
+                    liga_id=liga_id,
+                    club_id=club_secundario_id,
+                )
+            )
+            db.commit()
+    finally:
+        db.close()
+
+    return liga_id, club_creador_id, club_secundario_id
+
+
+
+def test_abandonar_liga_devuelve_200_y_elimina_la_relacion(cliente):
+    liga_id, _, club_id = preparar_liga_para_abandono(cliente)
+
+    respuesta = cliente.delete(
+        f"/ligas/{liga_id}/{club_id}",
+        headers=headers_con_token(2),
+    )
+
+    assert respuesta.status_code == 200
+    assert respuesta.json() == {
+        "message": "Abandonaste la liga exitosamente"
+    }
+
+    db = SessionLocal()
+    try:
+        relacion = db.query(ClubesEnLiga).filter(
+            ClubesEnLiga.liga_id == liga_id,
+            ClubesEnLiga.club_id == club_id,
+        ).first()
+
+        assert relacion is None
+    finally:
+        db.close()
+
+
+def test_abandonar_liga_devuelve_404_si_no_existe(cliente):
+    _, _, club_id = preparar_liga_para_abandono(cliente)
+
+    respuesta = cliente.delete(
+        f"/ligas/999999/{club_id}",
+        headers=headers_con_token(2),
+    )
+
+    assert respuesta.status_code == 404
+    assert respuesta.json() == {
+        "detail": "Liga no encontrada"
+    }
+
+
+
+def test_abandonar_liga_devuelve_409_si_es_el_creador(cliente):
+    liga_id, club_creador_id, _ = preparar_liga_para_abandono(cliente)
+
+    respuesta = cliente.delete(
+        f"/ligas/{liga_id}/{club_creador_id}",
+        headers=headers_con_token(1),
+    )
+
+    assert respuesta.status_code == 409
+    assert respuesta.json() == {
+        "detail": "El creador de la liga no puede abandonarla"
+    }
+
+
+def test_abandonar_liga_devuelve_409_si_no_se_puede_abandonar(
+    cliente,
+):
+    liga_id, _, club_id = preparar_liga_para_abandono(cliente)
+
+    db = SessionLocal()
+    try:
+        liga = db.get(Liga, liga_id)
+        liga.estado = "EN_JUEGO"
+        db.commit()
+    finally:
+        db.close()
+
+    respuesta = cliente.delete(
+        f"/ligas/{liga_id}/{club_id}",
+        headers=headers_con_token(2),
+    )
+
+    assert respuesta.status_code == 409
+    assert "estado" in respuesta.json()["detail"]
+
+
+def test_abandonar_liga_reabre_una_liga_llena_si_queda_lugar(cliente):
+    liga_id, _, club_id = preparar_liga_para_abandono(cliente)
+
+    db = SessionLocal()
+    try:
+        liga = db.get(Liga, liga_id)
+        liga.estado = "LLENA"
+        db.commit()
+    finally:
+        db.close()
+
+    respuesta = cliente.delete(
+        f"/ligas/{liga_id}/{club_id}",
+        headers=headers_con_token(2),
+    )
+
+    assert respuesta.status_code == 200
+
+    db = SessionLocal()
+    try:
+        liga = db.get(Liga, liga_id)
+        assert liga.estado == "ABIERTA"
+    finally:
+        db.close()
