@@ -10,7 +10,7 @@ from Src.schemas.liga_schemas import (
 	SeleccionClubRequest,
 	UnirseLigaRequest,
 )
-from Src.models.ligas import ClubesEnLiga, SeleccionLiga
+from Src.models.ligas import ClubesEnLiga, EstadoLiga, SeleccionLiga
 from Src.services.liga_services import (
 	AccesoLigaDenegadoError,
 	ContrasenaLigaIncorrectaError,
@@ -334,6 +334,34 @@ def test_unirse_liga_rechaza_liga_llena():
 
 	with pytest.raises(LigaNoDisponibleError, match="La liga está llena"):
 		unirse_liga(crear_datos_union(), 7, 1, db)
+
+
+def test_unirse_liga_rechaza_liga_en_estado_llena():
+	db, liga = preparar_db_union()
+	liga.estado = EstadoLiga.LLENA.value
+
+	with pytest.raises(LigaNoDisponibleError, match="La liga está llena"):
+		unirse_liga(crear_datos_union(), 7, 1, db)
+
+	db.commit.assert_not_called()
+
+
+def test_unirse_liga_marca_la_liga_como_llena_al_completar_el_cupo():
+	db, liga = preparar_db_union()
+	liga.max_equipos = 2  # la fixture cuenta 1 equipo inscrito
+
+	unirse_liga(crear_datos_union(), 7, 1, db)
+
+	assert liga.estado == EstadoLiga.LLENA.value
+	db.commit.assert_called_once_with()
+
+
+def test_unirse_liga_mantiene_la_liga_abierta_si_queda_cupo():
+	db, liga = preparar_db_union()
+
+	unirse_liga(crear_datos_union(), 7, 1, db)
+
+	assert liga.estado == EstadoLiga.ABIERTA.value
 
 
 def test_unirse_liga_guarda_club_y_seleccion():

@@ -448,6 +448,49 @@ def test_unirse_liga_devuelve_409_si_la_liga_esta_llena(cliente):
     assert respuesta.json() == {"detail": "La liga está llena."}
 
 
+def test_unirse_liga_marca_la_liga_como_llena_al_completar_el_cupo(cliente):
+    club_creador, ids_creador, comportamiento_id = preparar_club_con_seleccion(1)
+    club_2, ids_2, _ = preparar_club_con_seleccion(2)
+    club_3, ids_3, _ = preparar_club_con_seleccion(3)
+    club_4, ids_4, _ = preparar_club_con_seleccion(4)
+
+    datos = datos_liga(club_creador, ids_creador, comportamiento_id)
+    datos["max_equipos"] = 3
+    respuesta = cliente.post(
+        "/Ligas",
+        json=datos,
+        headers=headers_con_token(1),
+    )
+    assert respuesta.status_code == 201
+    liga_id = respuesta.json()["liga_id"]
+
+    for club_id, ids_jugadores, usuario_id in (
+        (club_2, ids_2, 2),
+        (club_3, ids_3, 3),
+    ):
+        respuesta = cliente.put(
+            f"/Liga/{liga_id}/unirse",
+            json=datos_union(club_id, ids_jugadores, comportamiento_id),
+            headers=headers_con_token(usuario_id),
+        )
+        assert respuesta.status_code == 200
+
+    db = SessionLocal()
+    try:
+        assert db.get(Liga, liga_id).estado == "LLENA"
+    finally:
+        db.close()
+
+    respuesta = cliente.put(
+        f"/Liga/{liga_id}/unirse",
+        json=datos_union(club_4, ids_4, comportamiento_id),
+        headers=headers_con_token(4),
+    )
+
+    assert respuesta.status_code == 409
+    assert respuesta.json() == {"detail": "La liga está llena."}
+
+
 def test_unirse_liga_devuelve_422_si_la_seleccion_es_invalida(cliente):
     club_creador, ids_creador, comportamiento_id = preparar_club_con_seleccion(1)
     club_invitado, ids_invitado, _ = preparar_club_con_seleccion(2)
