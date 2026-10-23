@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from ..models.club import Club
 from ..models.comportamiento import Comportamiento
 from ..models.jugador import Jugador
-from ..models.ligas import ClubesEnLiga, Liga, SeleccionLiga
+from ..models.ligas import ClubesEnLiga, EstadoLiga, Liga, SeleccionLiga
 from ..schemas.liga_schemas import CrearLigaRequest, UnirseLigaRequest
 
 
@@ -130,7 +130,7 @@ def crear_liga(datos: CrearLigaRequest,usuario_id: int,db: Session) -> Liga:
             max_equipos=datos.max_equipos,
             privada=datos.privada,
             contrasena=datos.contrasena,
-            estado="ABIERTA",
+            estado=EstadoLiga.ABIERTA.value,
             creador_club_id=club.id,
         )
         db.add(liga)
@@ -203,7 +203,10 @@ def unirse_liga(
     if liga.privada and datos.contrasena != liga.contrasena:
         raise ContrasenaLigaIncorrectaError("Contraseña de liga incorrecta.")
 
-    if liga.estado != "ABIERTA":
+    if liga.estado == EstadoLiga.LLENA.value:
+        raise LigaNoDisponibleError("La liga está llena.")
+
+    if liga.estado != EstadoLiga.ABIERTA.value:
         raise LigaIniciadaError("La liga está iniciada.")
 
     if (
@@ -244,6 +247,10 @@ def unirse_liga(
                     id_comportamiento=jugador.id_comportamiento,
                 )
             )
+
+        if equipos_inscritos + 1 >= liga.max_equipos:
+            liga.estado = EstadoLiga.LLENA.value
+
         db.commit()
     except SQLAlchemyError as error:
         db.rollback()
