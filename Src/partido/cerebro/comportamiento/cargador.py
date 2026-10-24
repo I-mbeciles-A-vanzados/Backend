@@ -1,23 +1,73 @@
+from dataclasses import dataclass, field
 from typing import Callable, Mapping
 
-from .comportamiento_cargado import ComportamientoCargado
-from .errores_de_comportamiento import ErrorDeCargaDeComportamiento
+from ..contexto_ejecucion import (
+    ContextoDeEjecucion,
+    Intencion,
+    activar_contexto,
+    desactivar_contexto,
+)
+
+from .errores_de_comportamiento import (
+    ErrorDeCargaDeComportamiento,
+    ErrorDeEjecucionDeComportamiento,
+)
+
 
 NOMBRE_FUNCION_ENTRADA = "comportamiento"
 
 
-def cargar_comportamiento(texto: str, id_comportamiento: int, nombre: str, primitivas: Mapping[str, Callable]) -> ComportamientoCargado:
-    # los únicos nombres que el código del usuario podrá ver.
-    espacio = {"__builtins__": {}, **primitivas} # sandbox porque no queremos que el bot haga cositas ilegales
+@dataclass(frozen=True)
+class ComportamientoCargado:
+    id_comportamiento: int
+    nombre: str
+    _funcion: Callable[[], None] = field(
+        repr=False,
+        compare=False,
+    )
+
+    def ejecutar(self, contexto: ContextoDeEjecucion) -> Intencion:
+
+        token = activar_contexto(contexto)
+
+        try:
+            try:
+                self._funcion()
+            except Exception as error:
+                raise ErrorDeEjecucionDeComportamiento(
+                    self.id_comportamiento,
+                    self.nombre,
+                    error,
+                ) from error
+        finally:
+            desactivar_contexto(token)
+
+        return contexto.intencion_final()
+
+
+def cargar_comportamiento(
+    texto: str,
+    id_comportamiento: int,
+    nombre: str,
+    primitivas: Mapping[str, Callable],
+) -> ComportamientoCargado:
+
+    espacio = {
+        "__builtins__": {},
+        **primitivas,
+    }
 
     try:
-        exec(texto, espacio)     # solo define la función, no ejecuta nati
+        exec(texto, espacio)
     except Exception as error:
         raise ErrorDeCargaDeComportamiento(
-            id_comportamiento, nombre, f"el texto no se pudo cargar: {error!r}"
+            id_comportamiento,
+            nombre,
+            f"el texto no se pudo cargar: {error!r}",
         ) from error
 
     funcion = espacio.get(NOMBRE_FUNCION_ENTRADA)
+
     if not callable(funcion):
         raise ErrorDeCargaDeComportamiento(
             id_comportamiento,
@@ -25,4 +75,8 @@ def cargar_comportamiento(texto: str, id_comportamiento: int, nombre: str, primi
             f"no define una función llamada '{NOMBRE_FUNCION_ENTRADA}'",
         )
 
-    return ComportamientoCargado(id_comportamiento, nombre, funcion)
+    return ComportamientoCargado(
+        id_comportamiento,
+        nombre,
+        funcion,
+    )
