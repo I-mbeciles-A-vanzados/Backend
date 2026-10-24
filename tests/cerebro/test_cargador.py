@@ -1,7 +1,7 @@
 import pytest
 
 from Src.partido.cerebro.comportamiento.cargador import NOMBRE_FUNCION_ENTRADA, cargar_comportamiento
-from Src.partido.cerebro.comportamiento.comportamiento_cargado import ComportamientoCargado
+from Src.partido.cerebro.comportamiento.cargador import ComportamientoCargado
 from Src.partido.cerebro.comportamiento.errores_de_comportamiento import (
     ErrorDeCargaDeComportamiento,
     ErrorDeComportamiento,
