@@ -37,7 +37,10 @@ class WebSocketManager:
 
     async def broadcast_a_liga(self, liga_id: int, mensaje: dict) -> None:
         for websocket in list(self.liga_connections.get(liga_id, [])):
-            await websocket.send_json(mensaje)
+            try:
+                await websocket.send_json(mensaje)
+            except Exception:
+                self.desconectar_de_liga(liga_id, websocket)
 
     async def broadcast(self, mensaje: dict) -> None:
         for conexiones in list(self.active_connections.values()):
