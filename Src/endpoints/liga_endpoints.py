@@ -1,19 +1,23 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
 from Src.models.ligas import Liga
 
 from ..config.bd import get_db
 from ..config.security import obtener_id_usuario_actual
-from ..schemas.liga_schemas import CrearLigaRequest, LigaResponse
-from ..schemas.liga_schemas import UnirseLigaRequest
+from ..schemas.liga_schemas import CrearLigaRequest, UnirseLigaRequest, LigaResponse
 from ..services.liga_services import (
     ClubYaInscriptoError,
     DatosLigaInvalidosError,
+    AccesoLigaDenegadoError,
+    ContrasenaLigaIncorrectaError,
+    LigaIniciadaError,
     LigaNoDisponibleError,
     LigaExistenteError,
     SeleccionInvalidaError,
+    LigaNoExisteError,
     crear_liga,
+    unirse_liga,
     obtener_todas_las_ligas,
     unir_club_a_liga,
 )
@@ -38,6 +42,26 @@ db: Session = Depends(get_db)):
         'estado': liga.estado,
     }
 
+@router.put('/Liga/{liga_id}/unirse', status_code=200)
+async def unirse_liga_endpoint(liga_id: int,datos: UnirseLigaRequest,usuario_id: int = Depends(obtener_id_usuario_actual),
+    db: Session = Depends(get_db)
+):
+    try:
+        unirse_liga(datos, liga_id, usuario_id, db)
+    except LigaNoExisteError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    except ContrasenaLigaIncorrectaError as error:
+        raise HTTPException(status_code=401, detail=str(error))
+    except LigaIniciadaError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    except AccesoLigaDenegadoError as error:
+        raise HTTPException(status_code=403, detail=str(error))
+    except LigaNoDisponibleError as error:
+        raise HTTPException(status_code=409, detail=str(error))
+    except (DatosLigaInvalidosError, SeleccionInvalidaError) as error:
+        raise HTTPException(status_code=422, detail=str(error))
+
+    return Response(status_code=200)
 @router.get('/ligas', status_code=200, response_model=list[LigaResponse])
 async def obtener_ligas_disponibles(usuario_id: int = Depends(obtener_id_usuario_actual), db: Session = Depends(get_db)):
     ligas = obtener_todas_las_ligas(db)
@@ -67,7 +91,7 @@ async def unir_club_a_liga_endpoint(
     try:
         nuevo_club = unir_club_a_liga(
             liga_id,
-            datos.club_a_unirse,
+            datos.club_id,
             usuario_id,
             db,
             seleccion=datos.seleccion,
@@ -84,7 +108,7 @@ async def unir_club_a_liga_endpoint(
     await websocket_manager.broadcast_a_liga(
         liga_id,
         {
-            "event": "union",
+            "evento": "union",
             "nuevo_club_id": nuevo_club.id,
             "nuevo_club_nombre": nuevo_club.nombre_club,
             "avatar": nuevo_club.avatar,
