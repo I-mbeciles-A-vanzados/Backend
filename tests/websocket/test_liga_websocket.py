@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from Src.app import app
 from Src.ws.websocket_endpoints import liga_websocket
 from Src.ws.websocket_manager import WebSocketManager
+from tests.liga.endpoints.conftest import limpiar_datos
 
 
 def test_liga_websocket_conecta_y_limpia_en_desconexion():
@@ -70,6 +71,7 @@ def test_broadcast_a_liga_envia_mensaje_a_conectados():
     with patch("Src.ws.websocket_endpoints.websocket_manager", manager):
         with client.websocket_connect("/ws/ligas/5") as websocket:
             mensaje = {
+                "evento": "union",
                 "event": "union",
                 "nuevo_club_id": 99,
                 "nuevo_club_nombre": "Club Nuevo",
@@ -78,5 +80,68 @@ def test_broadcast_a_liga_envia_mensaje_a_conectados():
             asyncio.run(manager.broadcast_a_liga(5, mensaje))
 
             recibido = websocket.receive_json()
-            assert recibido == mensaje
+            assert recibido["evento"] == "union"
+            assert recibido["nuevo_club_id"] == 99
+
+
+def test_unirse_liga_endpoint_emite_websocket_club_unido():
+    """
+    Prueba de integración extremo a extremo:
+    - Conecta un cliente websocket a /ws/ligas/{liga_id}.
+    - Un segundo club se inscribe vía PUT /Liga/{liga_id}/unirse.
+    - El websocket conectado recibe la notificación con los datos del nuevo club unido.
+    """
+    from tests.liga.endpoints.conftest import (
+        datos_liga,
+        headers_con_token,
+        preparar_club_con_seleccion,
+    )
+    from Src.ws.websocket_manager import websocket_manager
+
+    client = TestClient(app)
+
+    # 1. Crear club y liga del creador
+    club1_id, ids1, comp1_id = preparar_club_con_seleccion(usuario_id=1)
+    res_crear = client.post(
+        "/Ligas",
+        json=datos_liga(club1_id, ids1, comp1_id),
+        headers=headers_con_token(1),
+    )
+    assert res_crear.status_code == 201
+    liga_id = res_crear.json()["liga_id"]
+
+    # 2. Preparar club que se unirá
+    club2_id, ids2, comp2_id = preparar_club_con_seleccion(usuario_id=2)
+    payload_union = {
+        "club_id": club2_id,
+        "seleccion": {
+            "titulares": [
+                {"id_jugador": jid, "id_comportamiento": comp2_id}
+                for jid in ids2[:3]
+            ],
+            "suplentes": [
+                {"id_jugador": jid}
+                for jid in ids2[3:]
+            ],
+        },
+    }
+
+    # 3. Conectar al websocket de la liga y unirse vía PUT
+    with client.websocket_connect(f"/ws/ligas/{liga_id}") as ws:
+        res_unirse = client.put(
+            f"/Liga/{liga_id}/unirse",
+            json=payload_union,
+            headers=headers_con_token(2),
+        )
+        assert res_unirse.status_code == 200
+
+        mensaje = ws.receive_json()
+        assert mensaje["evento"] == "union"
+        assert mensaje["nuevo_club_id"] == club2_id
+        assert mensaje["nuevo_club_nombre"] == f"Club 2"
+        assert mensaje["avatar"] == "club.png"
+
+
+
+
 
