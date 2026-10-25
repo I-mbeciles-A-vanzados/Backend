@@ -67,7 +67,6 @@ async def unirse_liga_endpoint(liga_id: int,datos: UnirseLigaRequest,usuario_id:
             liga_id,
             {
                 "evento": "union",
-                "event": "union",
                 "nuevo_club_id": club.id,
                 "nuevo_club_nombre": club.nombre_club,
                 "avatar": club.avatar,
