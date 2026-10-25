@@ -6,7 +6,7 @@ class CrearComportamientoRequest(BaseModel):
 
 
 class CrearComportamientoResponse(BaseModel):
-    id_comportamiento: int
+    comportamiento_id: int
     id_usuario: int
     nombre_comportamiento: str
     codigo_python: str

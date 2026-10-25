@@ -15,9 +15,9 @@ class ComportamientoDuplicadoError(Exception):
 
 
 class ComportamientoInvalidoError(Exception):
-    def _init_(self, errores: list[str]):
+    def __init__(self, errores: list[str]):
         self.errores = errores
-        super()._init_(f"Comportamiento inválido: {errores}")
+        super().__init__(f"Comportamiento inválido: {errores}")
 
 
 def crear_comportamiento(

@@ -26,7 +26,7 @@ async def crear_comportamiento_endpoint(datos: CrearComportamientoRequest, id_us
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error.errores)
 
     return {
-        "id_comportamiento": comportamiento.id,
+        "comportamiento_id": comportamiento.id,
         "id_usuario": comportamiento.id_usuario,
         "nombre_comportamiento": comportamiento.nombre,
         "codigo_python": comportamiento.codigo,
