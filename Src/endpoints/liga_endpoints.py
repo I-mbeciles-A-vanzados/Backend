@@ -1,9 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from Src.models.ligas import Liga
+
 from ..config.bd import get_db
 from ..config.security import obtener_id_usuario_actual
-from ..schemas.liga_schemas import CrearLigaRequest
+from ..schemas.liga_schemas import CrearLigaRequest, LigaResponse
 from ..schemas.liga_schemas import UnirseLigaRequest
 from ..services.liga_services import (
     ClubYaInscriptoError,
@@ -12,6 +14,7 @@ from ..services.liga_services import (
     LigaExistenteError,
     SeleccionInvalidaError,
     crear_liga,
+    obtener_todas_las_ligas,
     unir_club_a_liga,
 )
 from ..ws.websocket_manager import websocket_manager
@@ -34,6 +37,24 @@ db: Session = Depends(get_db)):
         'nombre_liga': liga.nombre_liga,
         'estado': liga.estado,
     }
+
+@router.get('/ligas', status_code=200, response_model=list[LigaResponse])
+async def obtener_ligas_disponibles(usuario_id: int = Depends(obtener_id_usuario_actual), db: Session = Depends(get_db)):
+    ligas = obtener_todas_las_ligas(db)
+    return [
+        {
+            "liga_id": liga.id,
+            "nombre_liga": liga.nombre_liga,
+            "duracion_partido": liga.duracion_partido,
+            "min_equipos": liga.min_equipos,
+            "max_equipos": liga.max_equipos,
+            "es_privada": liga.privada,
+            "contrasena": liga.contrasena,
+            "creador_id": liga.creador_club_id,
+            "estado": liga.estado,
+        }
+        for liga in ligas
+    ]
 
 
 @router.put('/ligas/{liga_id}/unirse', status_code=201)

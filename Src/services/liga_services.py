@@ -254,3 +254,8 @@ def unir_club_a_liga(
         raise DatosLigaInvalidosError("No se pudo unir el club a la liga") from error
 
     return club
+
+
+def obtener_todas_las_ligas(db: Session) -> list[Liga]:
+    ligas = db.query(Liga).all()
+    return ligas
