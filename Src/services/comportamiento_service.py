@@ -14,10 +14,6 @@ class ComportamientoDuplicadoError(Exception):
     pass
 
 
-class UsuarioEnPartidoError(Exception):
-    pass
-
-
 class ComportamientoInvalidoError(Exception):
     def _init_(self, errores: list[str]):
         self.errores = errores
@@ -32,12 +28,12 @@ def crear_comportamiento(
 
     nombre_existente = (db.query(Comportamiento).filter(
         Comportamiento.id_usuario == id_usuario,
-        Comportamiento.nombre == datos.nombre,
+        Comportamiento.nombre == datos.nombre_comportamiento,
     )
     .first()
     )
     if nombre_existente:
-        raise ComportamientoDuplicadoError("Ya existe un comportamiento con ese nombre '{datos.nombre}'")
+        raise ComportamientoDuplicadoError("Ya existe un comportamiento con ese nombre '{datos.nombre_comportamiento}'")
 
     validador = ValidadorComportamiento()
     try:
@@ -47,8 +43,8 @@ def crear_comportamiento(
 
     nuevo_comportamiento = Comportamiento(
         id_usuario=id_usuario,
-        nombre=datos.nombre,
-        codigo=datos.codigo,
+        nombre=datos.nombre_comportamiento,
+        codigo=datos.codigo_python,
     )
     db.add(nuevo_comportamiento)
     db.commit()
