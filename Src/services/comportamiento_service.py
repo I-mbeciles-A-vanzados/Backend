@@ -37,7 +37,7 @@ def crear_comportamiento(
 
     validador = ValidadorComportamiento()
     try:
-        validador.validar_modulo(datos.codigo)
+        validador.validar_modulo(datos.codigo_python)
     except ErrorValidacionComportamiento as error:
         raise ComportamientoInvalidoError(error.errors) from error
 
