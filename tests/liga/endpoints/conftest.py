@@ -67,7 +67,7 @@ def cliente():
     return TestClient(app)
 
 
-def headers_con_token(usuario_id):
+def headers_con_token(usuario_id=1):
     """Genera el header 'Authorization: Bearer <token>' firmado para el usuario dado."""
     token = crear_token_de_acceso(
         usuario_id,

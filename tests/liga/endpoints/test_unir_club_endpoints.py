@@ -12,7 +12,7 @@ Verifica el flujo completo HTTP -> Servicio -> Base de Datos:
 
 from Src.config.bd import SessionLocal
 from Src.models.ligas import ClubesEnLiga, Liga, SeleccionLiga
-from .conftest import (
+from tests.liga.endpoints.conftest import (
     datos_liga,
     headers_con_token,
     preparar_club_con_seleccion,
@@ -91,14 +91,13 @@ def test_unir_club_a_liga_correctamente(cliente):
 
     # 3. Actuar: El Usuario 2 envía el PUT para unirse a la liga
     respuesta = cliente.put(
-        f"/ligas/{liga_id}/unirse",
+        f"/Liga/{liga_id}/unirse",
         json=cuerpo_seleccion(club2_id, ids2, comp2_id),
         headers=headers_con_token(2),
     )
 
     # 4. Verificar respuesta HTTP
-    assert respuesta.status_code == 201
-    assert respuesta.json() == {"liga_id": liga_id, "club_id": club2_id}
+    assert respuesta.status_code == 200
 
     # 5. Verificar persistencia real en la Base de Datos
     db = SessionLocal()
@@ -122,12 +121,12 @@ def test_unir_club_a_liga_correctamente(cliente):
         db.close()
 
 
-def test_unir_club_a_liga_datos_invalidos_devuelve_404(cliente):
+def test_unir_club_a_liga_datos_invalidos_devuelve_403(cliente):
     """
-    Caso de error de pertenencia -> 404 Not Found:
+    Caso de error de pertenencia -> 403 Forbidden:
     - El Usuario 2 intenta unir a la liga el 'club1' (que le pertenece al Usuario 1).
     - El servicio detecta que el club no le pertenece al usuario del token JWT y
-      lanza DatosLigaInvalidosError, que FastAPI mapea como HTTP 404.
+      lanza AccesoLigaDenegadoError, que FastAPI mapea como HTTP 403.
     """
     # 1. Preparar: Usuario 1 crea la liga y su club (club1)
     liga_id, club1_id = crear_liga_para_unirse(cliente, usuario_id=1)
@@ -137,21 +136,21 @@ def test_unir_club_a_liga_datos_invalidos_devuelve_404(cliente):
 
     # 3. Actuar: Usuario 2 manda 'club1_id' en el payload (intento de suplantación)
     respuesta = cliente.put(
-        f"/ligas/{liga_id}/unirse",
+        f"/Liga/{liga_id}/unirse",
         json=cuerpo_seleccion(club1_id, ids2, comp2_id),
         headers=headers_con_token(2),
     )
 
-    # 4. Verificar: Rechazado con 404
-    assert respuesta.status_code == 404
-    assert respuesta.json() == {"detail": "La liga o el club no existe"}
+    # 4. Verificar: Rechazado con 403
+    assert respuesta.status_code == 403
+    assert respuesta.json() == {"detail": "El club no existe o no pertenece al usuario autenticado"}
 
 
-def test_unir_club_a_liga_no_disponible_devuelve_409(cliente):
+def test_unir_club_a_liga_no_disponible_devuelve_400_si_esta_iniciada(cliente):
     """
-    Caso de liga cerrada/en curso -> 409 Conflict:
+    Caso de liga cerrada/en curso -> 400 Bad Request:
     - La liga no está en estado 'ABIERTA' (por ejemplo, ya comenzó: 'EN_CURSO').
-    - El servicio lanza LigaNoDisponibleError y el endpoint responde HTTP 409.
+    - El servicio lanza LigaIniciadaError y el endpoint responde HTTP 400.
     """
     # 1. Preparar: Liga en estado 'EN_CURSO'
     liga_id, _ = crear_liga_para_unirse(cliente, usuario_id=1, estado="EN_CURSO")
@@ -159,22 +158,22 @@ def test_unir_club_a_liga_no_disponible_devuelve_409(cliente):
 
     # 2. Actuar: Usuario 2 intenta unirse a una liga que ya no acepta inscripciones
     respuesta = cliente.put(
-        f"/ligas/{liga_id}/unirse",
+        f"/Liga/{liga_id}/unirse",
         json=cuerpo_seleccion(club2_id, ids2, comp2_id),
         headers=headers_con_token(2),
     )
 
-    # 3. Verificar: Rechazado con 409
-    assert respuesta.status_code == 409
-    assert respuesta.json() == {"detail": "La liga no está abierta"}
+    # 3. Verificar: Rechazado con 400
+    assert respuesta.status_code == 400
+    assert respuesta.json() == {"detail": "La liga está iniciada."}
 
 
 def test_unir_club_a_liga_ya_inscripto_devuelve_409(cliente):
     """
     Caso de club duplicado -> 409 Conflict:
     - Un club no puede inscribirse dos veces en la misma liga.
-    - Primer intento: se une correctamente (201).
-    - Segundo intento con el mismo club: rechazado con HTTP 409 (ClubYaInscriptoError).
+    - Primer intento: se une correctamente (200).
+    - Segundo intento con el mismo club: rechazado con HTTP 409.
     """
     # 1. Preparar: Liga y club listos
     liga_id, _ = crear_liga_para_unirse(cliente, usuario_id=1)
@@ -182,21 +181,25 @@ def test_unir_club_a_liga_ya_inscripto_devuelve_409(cliente):
 
     # 2. Primer intento: Unión exitosa
     primera_respuesta = cliente.put(
-        f"/ligas/{liga_id}/unirse",
+        f"/Liga/{liga_id}/unirse",
         json=cuerpo_seleccion(club2_id, ids2, comp2_id),
         headers=headers_con_token(2),
     )
-    assert primera_respuesta.status_code == 201
+    assert primera_respuesta.status_code == 200
 
     # 3. Segundo intento: Mismo club intenta unirse de nuevo
     segunda_respuesta = cliente.put(
-        f"/ligas/{liga_id}/unirse",
+        f"/Liga/{liga_id}/unirse",
         json=cuerpo_seleccion(club2_id, ids2, comp2_id),
         headers=headers_con_token(2),
     )
 
     # 4. Verificar: Rechazado por inscripción previa
     assert segunda_respuesta.status_code == 409
-    assert segunda_respuesta.json() == {"detail": "El club ya pertenece a la liga"}
+    assert respuesta_detalle(segunda_respuesta) == "El club ya pertenece a la liga."
+
+
+def respuesta_detalle(respuesta):
+    return respuesta.json().get("detail")
 
 

@@ -1,6 +1,6 @@
 from Src.config.bd import SessionLocal
 from Src.models.ligas import ClubesEnLiga, Liga, SeleccionLiga
-from .conftest import (
+from tests.liga.endpoints.conftest import (
     datos_liga,
     headers_con_token,
     preparar_club_con_seleccion,
