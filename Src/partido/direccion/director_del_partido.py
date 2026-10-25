@@ -1,30 +1,30 @@
 """
 director_del_partido.py
 
-El Director orquesta el partido: NO mueve jugadores ni lee .py.
+El Director orquesta el partido: NO mueve jugadores ni lee archivos .py.
 También transmite por WebSocket los eventos del partido.
 
-Colaboradores (se los entregan desde afuera):
-  estado   -> EstadoPartido (real). Usa: equipos, sumar_gol, reposicionar,
-              avanzar_tick. La percepción la arma percepcion.py.
-  cerebro  -> CerebroLocal.decidir(
-                  id_jugador,
-                  id_comportamiento,
-                  percepcion,
-                  constantes
-              ) -> Intencion
-  motor    -> MotorDeJuego.resolver(estado, intenciones) -> lista de eventos
-  relator  -> publicar(estado)
+Colaboradores:
+    estado:
+        EstadoPartido. Usa equipos, sumar_gol, reposicionar y avanzar_tick.
+    cerebro:
+        CerebroLocal.decidir(
+            id_jugador,
+            id_comportamiento,
+            percepcion,
+            constantes,
+        ) -> Intencion
+    motor:
+        MotorDeJuego.resolver(estado, intenciones) -> lista de eventos
 """
 
 import asyncio
 from typing import Mapping
 
-from ..engine.motor_de_juego import Gol
+from ..engine.motor_de_juego import Gol, MotorDeJuego
 from ..cerebro.percepcion import constantes_de, percepcion_de
-from ..modelos.estado_partido import EstadoPartido
 from ..cerebro.cerebro_jugador import CerebroLocal
-from ..engine.motor_de_juego import MotorDeJuego
+from ..modelos.estado_partido import EstadoPartido
 
 from ...ws.websocket_partido_mensajes import (
     crear_mensaje_gol,
@@ -37,9 +37,16 @@ from ...ws.websocket_manager import websocket_manager
 
 TIMEOUT_INICIO_PARTIDO_SEGUNDOS = 5
 
+# Tiempo real entre ticks consecutivos de un mismo tiempo.
+DURACION_TICK_SEGUNDOS = 0.1
+
+# Duración real de la pausa entre tiempos.
+DURACION_ENTRETIEMPO_SEGUNDOS = 3
+
+CANTIDAD_TIEMPOS = 4
+
 
 class DirectorDelPartido:
-
     def __init__(
         self,
         estado: EstadoPartido,
@@ -58,36 +65,29 @@ class DirectorDelPartido:
             Posiciones de los jugadores después de un gol.
 
         comportamientos_asignados:
-            Diccionario que relaciona el ID de cada titular con el ID
-            de su comportamiento.
-
-            Ejemplo:
-                {
-                    12: 4,
-                    15: 7,
-                    18: 4,
-                    23: 9,
-                    26: 7,
-                    30: 9,
-                }
+            Diccionario que relaciona cada titular con su
+            comportamiento asignado.
 
         PRE:
-            posiciones_jugadores_saque tiene una posición para cada uno
-            de los 6 titulares de ambos equipos.
-
-            comportamientos_asignados contiene un comportamiento para
+            posiciones_jugadores_saque contiene una posición para
             cada titular.
+            comportamientos_asignados contiene un comportamiento
+            para cada titular.
 
         POST:
             El director queda preparado para orquestar el partido.
+            Se crea una entrada de caché para cada club participante.
         """
+        if total_ticks_partido < 0:
+            raise ValueError(
+                "La duración total del partido no puede ser negativa"
+            )
 
         ids_titulares = set(self._ids_titulares_de(estado))
 
         faltan_posiciones = (
             ids_titulares - set(posiciones_jugadores_saque)
         )
-
         if faltan_posiciones:
             raise ValueError(
                 "Faltan posiciones de saque para los jugadores: "
@@ -97,7 +97,6 @@ class DirectorDelPartido:
         faltan_comportamientos = (
             ids_titulares - set(comportamientos_asignados)
         )
-
         if faltan_comportamientos:
             raise ValueError(
                 "Faltan comportamientos asignados para los jugadores: "
@@ -107,64 +106,198 @@ class DirectorDelPartido:
         self._estado = estado
         self._cerebro = cerebro
         self._motor = motor
-
         self._total_ticks_partido = total_ticks_partido
-
         self._saque_pelota = posicion_pelota_saque
         self._saque_jugadores = dict(posiciones_jugadores_saque)
 
-        # Copiamos las asignaciones para mantener el estado interno
-        # del director independiente del diccionario recibido.
+        # Relaciona cada titular activo con su comportamiento.
         self._comportamientos_asignados = dict(
             comportamientos_asignados
         )
 
+        # Cada club tiene como máximo una sustitución pendiente.
+        # El valor es (id_titular, id_suplente) o None.
+        self._cambios_pendientes: dict[
+            int, tuple[int, int] | None
+        ] = {
+            equipo.id_club: None
+            for equipo in estado.equipos
+        }
+
         self._iniciado = False
 
-    # ---- API pública -------------------------------------------------------
+    # ------------------------------------------------------------------
+    # API pública
+    # ------------------------------------------------------------------
 
     async def jugar(self) -> None:
         """
-        PRE:
-            El partido no se inició previamente.
+        Ejecuta el partido en cuatro tiempos separados por tres
+        entretiempos.
 
-        POST:
-            Se ejecutaron total_ticks_partido ticks.
+        La suma de los ticks ejecutados coincide con la duración
+        total configurada. Durante los entretiempos no se ejecutan
+        ticks de juego.
         """
-
         if self._iniciado:
             raise ValueError("el partido ya empezó")
 
         self._iniciado = True
 
         # 1. Notificar el inicio del partido.
-        msg_iniciar = crear_mensaje_inicio_partido(
+        mensaje_inicio = crear_mensaje_inicio_partido(
             self._estado
         )
 
         await asyncio.wait_for(
             websocket_manager.broadcast_a_partido(
                 self._estado.partido_id,
-                msg_iniciar,
+                mensaje_inicio,
             ),
             timeout=TIMEOUT_INICIO_PARTIDO_SEGUNDOS,
         )
 
-        # 2. Ejecutar los ticks del partido.
-        for tick in range(self._total_ticks_partido):
-            await self.ejecutar_tick()
+        # 2. Repartir los ticks entre los cuatro tiempos.
+        # Los ticks sobrantes se distribuyen entre los primeros
+        # tiempos para no perder ni duplicar ninguno.
+        ticks_base = (
+            self._total_ticks_partido // CANTIDAD_TIEMPOS
+        )
+        ticks_sobrantes = (
+            self._total_ticks_partido % CANTIDAD_TIEMPOS
+        )
 
-            if tick < self._total_ticks_partido - 1:
-                await asyncio.sleep(0.1)
+        ticks_por_tiempo = [
+            ticks_base + (
+                1 if indice < ticks_sobrantes else 0
+            )
+            for indice in range(CANTIDAD_TIEMPOS)
+        ]
 
-        # 3. Notificar la finalización del partido.
-        msg_finalizar = crear_mensaje_partido_finalizado(
-            self._estado
+        # 3. Ejecutar los cuatro tiempos y sus entretiempos.
+        for indice_tiempo, cantidad_ticks in enumerate(
+            ticks_por_tiempo
+        ):
+            for indice_tick in range(cantidad_ticks):
+                await self.ejecutar_tick()
+
+                # No esperar después del último tick de cada tiempo.
+                if indice_tick < cantidad_ticks - 1:
+                    await asyncio.sleep(
+                        DURACION_TICK_SEGUNDOS
+                    )
+
+            # Después de los tiempos 1, 2 y 3 hay un entretiempo.
+            if indice_tiempo < CANTIDAD_TIEMPOS - 1:
+                await self.entretiempo(
+                    numero_entretiempo=indice_tiempo + 1
+                )
+
+        # 4. Notificar la finalización del partido.
+        mensaje_finalizacion = (
+            crear_mensaje_partido_finalizado(self._estado)
         )
 
         await websocket_manager.broadcast_a_partido(
             self._estado.partido_id,
-            msg_finalizar,
+            mensaje_finalizacion,
+        )
+
+    def solicitar_cambio_jugadores(
+        self,
+        id_club: int,
+        id_titular: int,
+        id_suplente: int,
+    ) -> None:
+        """
+        Registra una solicitud de sustitución para un club participante.
+
+        Si ya existe una solicitud para ese club, la reemplaza por
+        la nueva.
+
+        Valida que:
+            - El club participe en el partido.
+            - Ambos jugadores pertenezcan al club.
+            - El jugador que sale sea titular.
+            - El jugador que entra sea suplente.
+        """
+        if id_club not in self._cambios_pendientes:
+            raise ValueError(
+                f"El club {id_club} no participa en este partido"
+            )
+
+        equipo = next(
+            equipo
+            for equipo in self._estado.equipos
+            if equipo.club_id == id_club
+        )
+
+        jugadores = {
+            jugador.id_jugador: jugador
+            for jugador in equipo.jugadores
+        }
+
+        titular = jugadores.get(id_titular)
+        suplente = jugadores.get(id_suplente)
+
+        if titular is None:
+            raise ValueError(
+                f"El jugador {id_titular} no pertenece "
+                f"al club {id_club}"
+            )
+
+        if suplente is None:
+            raise ValueError(
+                f"El jugador {id_suplente} no pertenece "
+                f"al club {id_club}"
+            )
+
+        if not titular.es_titular:
+            raise ValueError(
+                f"El jugador {id_titular} no es titular"
+            )
+
+        if suplente.es_titular:
+            raise ValueError(
+                f"El jugador {id_suplente} no es suplente"
+            )
+
+        # La nueva solicitud reemplaza cualquier solicitud anterior
+        # que todavía esté pendiente para el mismo club.
+        self._cambios_pendientes[id_club] = (
+            id_titular,
+            id_suplente,
+        )
+
+    async def entretiempo(
+        self,
+        numero_entretiempo: int,
+    ) -> None:
+        """
+        Gestiona un entretiempo.
+
+        Notifica al frontend, aplica las sustituciones pendientes
+        y espera antes de reanudar el juego.
+
+        No procesa ticks ni reinicia el estado del partido.
+        """
+        # 1. Notificar el comienzo del entretiempo.
+        """mensaje = crear_mensaje_entretiempo(
+            self._estado,
+            numero_entretiempo,
+        )
+
+        await websocket_manager.broadcast_a_partido(
+            self._estado.partido_id,
+            mensaje,
+        )"""
+
+        # 2. Aplicar las sustituciones pendientes.
+        self._aplicar_cambios_solicitados()
+
+        # 3. Esperar sin avanzar el reloj deportivo.
+        await asyncio.sleep(
+            DURACION_ENTRETIEMPO_SEGUNDOS
         )
 
     async def ejecutar_tick(self) -> None:
@@ -174,15 +307,9 @@ class DirectorDelPartido:
         Todos los titulares perciben el mismo estado antes de que
         el motor aplique las intenciones.
         """
-
         estado = self._estado
 
         # 1. PERCIBIR Y DECIDIR.
-        #
-        # Cada jugador utiliza el comportamiento que tiene asignado.
-        # El director conoce la asignación, pero no carga ni ejecuta
-        # directamente el código del comportamiento.
-
         intenciones = {
             id_jugador: self._cerebro.decidir(
                 id_jugador,
@@ -194,30 +321,22 @@ class DirectorDelPartido:
         }
 
         # 2. RESOLVER.
-        #
-        # El motor aplica conjuntamente las intenciones de los jugadores.
-
         eventos = self._motor.resolver(
             estado,
             intenciones,
         )
 
         # 3. REACCIONAR A LOS EVENTOS.
-        #
-        # Si hay un gol, se notifica, se actualiza el marcador
-        # y se reposicionan los jugadores y la pelota.
-
         for evento in eventos:
             if isinstance(evento, Gol):
-
-                msg_gol = crear_mensaje_gol(
+                mensaje_gol = crear_mensaje_gol(
                     estado,
                     evento.id_club,
                 )
 
                 await websocket_manager.broadcast_a_partido(
                     estado.partido_id,
-                    msg_gol,
+                    mensaje_gol,
                 )
 
                 estado.sumar_gol(evento.id_club)
@@ -227,27 +346,72 @@ class DirectorDelPartido:
                     self._saque_jugadores,
                 )
 
-        # 4. AVANZAR EL RELOJ.
-
+        # 4. AVANZAR EL RELOJ DE JUEGO.
         estado.avanzar_tick()
 
         # 5. PUBLICAR EL NUEVO ESTADO.
-
-        msg_tick = crear_mensaje_tick(estado)
+        mensaje_tick = crear_mensaje_tick(estado)
 
         await websocket_manager.broadcast_a_partido(
             estado.partido_id,
-            msg_tick,
+            mensaje_tick,
         )
 
-    # ---- Internos ----------------------------------------------------------
+    # ------------------------------------------------------------------
+    # Métodos internos
+    # ------------------------------------------------------------------
+
+    def _aplicar_cambios_solicitados(self) -> None:
+        """
+        Aplica las sustituciones pendientes durante el entretiempo.
+
+        Las solicitudes se validan al registrarse, por lo que aquí
+        no se vuelven a validar los jugadores ni su titularidad.
+
+        Después de aplicar los cambios, las entradas del caché
+        se conservan y sus valores vuelven a None.
+        """
+        for id_club, cambio in self._cambios_pendientes.items():
+            if cambio is None:
+                continue
+
+            id_titular, id_suplente = cambio
+
+            equipo = next(
+                equipo
+                for equipo in self._estado.equipos
+                if equipo.club_id == id_club
+            )
+
+            jugadores = {
+                jugador.id_jugador: jugador
+                for jugador in equipo.jugadores
+            }
+
+            titular = jugadores[id_titular]
+            suplente = jugadores[id_suplente]
+
+            # Actualizar la titularidad.
+            titular.es_titular = False
+            suplente.es_titular = True
+
+            # Transferir el comportamiento al nuevo titular.
+            id_comportamiento = (
+                self._comportamientos_asignados.pop(id_titular)
+            )
+            self._comportamientos_asignados[id_suplente] = (
+                id_comportamiento
+            )
+
+        # Limpiar las solicitudes sin eliminar las claves de los clubes.
+        for id_club in self._cambios_pendientes:
+            self._cambios_pendientes[id_club] = None
 
     @staticmethod
     def _ids_titulares_de(estado) -> list:
         """
         Devuelve los IDs de los titulares de ambos equipos.
         """
-
         return [
             jugador.id_jugador
             for equipo in estado.equipos
