@@ -22,9 +22,16 @@ class CrearLigaRequest(BaseModel):
     seleccion: SeleccionClubRequest
 
 class UnirseLigaRequest(BaseModel):
-    club_id: int
+    club_id: int | None = None
+    club_a_unirse: int | None = None
     contrasena: str | None = None
     seleccion: SeleccionClubRequest
+
+    def model_post_init(self, __context):
+        if self.club_id is None and self.club_a_unirse is not None:
+            self.club_id = self.club_a_unirse
+        elif self.club_a_unirse is None and self.club_id is not None:
+            self.club_a_unirse = self.club_id
 
 class LigaResponse(BaseModel):
     liga_id: int

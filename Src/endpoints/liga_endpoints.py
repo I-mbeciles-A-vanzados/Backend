@@ -1,13 +1,13 @@
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
+from Src.models.club import Club
 from Src.models.ligas import Liga
 
 from ..config.bd import get_db
 from ..config.security import obtener_id_usuario_actual
 from ..schemas.liga_schemas import CrearLigaRequest, UnirseLigaRequest, LigaResponse
 from ..services.liga_services import (
-    ClubYaInscriptoError,
     DatosLigaInvalidosError,
     AccesoLigaDenegadoError,
     ContrasenaLigaIncorrectaError,
@@ -19,7 +19,6 @@ from ..services.liga_services import (
     crear_liga,
     unirse_liga,
     obtener_todas_las_ligas,
-    unir_club_a_liga,
 )
 from ..ws.websocket_manager import websocket_manager
 
@@ -61,6 +60,20 @@ async def unirse_liga_endpoint(liga_id: int,datos: UnirseLigaRequest,usuario_id:
     except (DatosLigaInvalidosError, SeleccionInvalidaError) as error:
         raise HTTPException(status_code=422, detail=str(error))
 
+    club_id = datos.club_id if datos.club_id is not None else datos.club_a_unirse
+    club = db.get(Club, club_id)
+    if club:
+        await websocket_manager.broadcast_a_liga(
+            liga_id,
+            {
+                "evento": "union",
+                "event": "union",
+                "nuevo_club_id": club.id,
+                "nuevo_club_nombre": club.nombre_club,
+                "avatar": club.avatar,
+            },
+        )
+
     return Response(status_code=200)
 @router.get('/ligas', status_code=200, response_model=list[LigaResponse])
 async def obtener_ligas_disponibles(usuario_id: int = Depends(obtener_id_usuario_actual), db: Session = Depends(get_db)):
@@ -81,37 +94,4 @@ async def obtener_ligas_disponibles(usuario_id: int = Depends(obtener_id_usuario
     ]
 
 
-@router.put('/ligas/{liga_id}/unirse', status_code=201)
-async def unir_club_a_liga_endpoint(
-    liga_id: int,
-    datos: UnirseLigaRequest,
-    usuario_id: int = Depends(obtener_id_usuario_actual),
-    db: Session = Depends(get_db),
-):
-    try:
-        nuevo_club = unir_club_a_liga(
-            liga_id,
-            datos.club_id,
-            usuario_id,
-            db,
-            seleccion=datos.seleccion,
-        )
-    except DatosLigaInvalidosError as error:
-        raise HTTPException(status_code=404, detail=str(error))
-    except SeleccionInvalidaError as error:
-        raise HTTPException(status_code=400, detail=str(error))
-    except LigaNoDisponibleError as error:
-        raise HTTPException(status_code=409, detail=str(error))
-    except ClubYaInscriptoError as error:
-        raise HTTPException(status_code=409, detail=str(error))
 
-    await websocket_manager.broadcast_a_liga(
-        liga_id,
-        {
-            "evento": "union",
-            "nuevo_club_id": nuevo_club.id,
-            "nuevo_club_nombre": nuevo_club.nombre_club,
-            "avatar": nuevo_club.avatar,
-        },
-    )
-    return {"liga_id": liga_id, "club_id": nuevo_club.id}
