@@ -1,5 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
+from Src.endpoints import comportamiento_endpoints
 from .config.bd import Base,engine
 from .models.usuario import Usuario
 from .models.comportamiento import Comportamiento
@@ -30,6 +32,7 @@ app.include_router(jugador_endpoints.router)
 app.include_router(websocket_endpoints.router)
 app.include_router(partido_endpoints.router)
 app.include_router(liga_endpoints.router)
+app.include_router(comportamiento_endpoints.router)
 
 Base.metadata.create_all(bind=engine)
 crear_usuario_sistema()
