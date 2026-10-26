@@ -1,7 +1,4 @@
-from Src.config.bd import SessionLocal
-from Src.models.comportamiento import Comportamiento
-
-from .contexto_ejecucion import (
+from Src.partido.cerebro.contexto_ejecucion import (
     ContextoDeEjecucion,
     INTENCION_POR_DEFECTO,
 )
@@ -25,25 +22,20 @@ class CerebroLocal:
         self._cache: dict[int, ComportamientoCargado] = {}
         self.incidentes = []
 
-    def _obtener_comportamiento(self, id_comportamiento: int) -> ComportamientoCargado | None:
+    def _obtener_comportamiento(
+        self,
+        id_comportamiento: int,
+    ) -> ComportamientoCargado:
 
         # Si ya está cargado, reutilizamos la función.
         if id_comportamiento in self._cache:
             return self._cache[id_comportamiento]
 
-        # Si no está en caché, lo buscamos en la BD.
-        with SessionLocal() as db:
-            registro = db.get(Comportamiento, id_comportamiento)
-
-            if registro is None:
-                return None
-
-            cargado = cargar_comportamiento(
-                registro.codigo,
-                registro.id,
-                registro.nombre,
-                PRIMITIVAS,
-            )
+        # El cargador consulta la BD y obtiene el nombre y el código.
+        cargado = cargar_comportamiento(
+            id_comportamiento,
+            PRIMITIVAS,
+        )
 
         # Guardamos únicamente los comportamientos cargados correctamente.
         self._cache[id_comportamiento] = cargado
@@ -63,11 +55,6 @@ class CerebroLocal:
                 id_comportamiento
             )
 
-            if comportamiento is None:
-                raise LookupError(
-                    f"No existe el comportamiento {id_comportamiento}"
-                )
-
             contexto = ContextoDeEjecucion(
                 percepcion,
                 constantes,
@@ -76,7 +63,6 @@ class CerebroLocal:
             return comportamiento.ejecutar(contexto)
 
         except (
-            LookupError,
             ErrorDeCargaDeComportamiento,
             ErrorDeEjecucionDeComportamiento,
         ) as error:
