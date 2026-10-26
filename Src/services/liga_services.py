@@ -6,18 +6,12 @@ from sqlalchemy.orm import Session
 from ..models.club import Club
 from ..models.comportamiento import Comportamiento
 from ..models.jugador import Jugador
-<<<<<<< HEAD
 from ..models.ligas import ClubesEnLiga, EstadoLiga, Liga, SeleccionLiga
 from ..schemas.liga_schemas import (
     CrearLigaRequest,
     SeleccionClubRequest,
     UnirseLigaRequest,
 )
-=======
-from ..models.ligas import ClubesEnLiga, Liga, SeleccionLiga, EstadoLiga
-from ..schemas.liga_schemas import CrearLigaRequest
->>>>>>> origin/feature_IA-11_endpoint_para_abandonar_liga
-
 
 class DatosLigaInvalidosError(Exception):
     pass
@@ -25,22 +19,14 @@ class DatosLigaInvalidosError(Exception):
 class LigaExistenteError(Exception):
     pass
 
-<<<<<<< HEAD
-=======
-
 class LigaNoAbandobaleError(Exception):
     pass
 
-
->>>>>>> origin/feature_IA-11_endpoint_para_abandonar_liga
 class SeleccionInvalidaError(Exception):
     pass
 
-
-<<<<<<< HEAD
 class LigaNoDisponibleError(Exception):
     pass
-
 
 class ClubYaInscriptoError(Exception):
     pass
@@ -53,10 +39,9 @@ class AccesoLigaDenegadoError(Exception):
 
 class ContrasenaLigaIncorrectaError(Exception):
     pass
-=======
+
 class LigaNoEncontradaError(Exception):
     pass
-
 
 class ClubNoEncontradoError(Exception):
     pass
@@ -65,18 +50,12 @@ class ClubNoEncontradoError(Exception):
 class ClubNoPerteneceALigaError(Exception):
     pass
 
->>>>>>> origin/feature_IA-11_endpoint_para_abandonar_liga
-
 class LigaIniciadaError(Exception):
     pass
 
-
-<<<<<<< HEAD
-=======
 class CreadorNoPuedeAbandonarError(Exception):
     pass
 
->>>>>>> origin/feature_IA-11_endpoint_para_abandonar_liga
 def _validar_datos_liga(datos: CrearLigaRequest) -> None:
     if not datos.nombre_liga or not datos.nombre_liga.strip():
         raise DatosLigaInvalidosError("El nombre de la liga es obligatorio")

@@ -17,10 +17,8 @@ from ..services.liga_services import (
     SeleccionInvalidaError,
     LigaNoExisteError,
     crear_liga,
-<<<<<<< HEAD
     unirse_liga,
     obtener_todas_las_ligas,
-=======
     abandonar_liga,
     LigaNoEncontradaError,
     ClubNoEncontradoError,
@@ -28,8 +26,8 @@ from ..services.liga_services import (
     CreadorNoPuedeAbandonarError,
     LigaNoAbandobaleError,
     LigaIniciadaError
->>>>>>> origin/feature_IA-11_endpoint_para_abandonar_liga
 )
+
 from ..ws.websocket_manager import websocket_manager
 
 router = APIRouter()
@@ -51,7 +49,6 @@ db: Session = Depends(get_db)):
         'estado': liga.estado,
     }
 
-<<<<<<< HEAD
 @router.put('/Liga/{liga_id}/unirse', status_code=200)
 async def unirse_liga_endpoint(liga_id: int,datos: UnirseLigaRequest,usuario_id: int = Depends(obtener_id_usuario_actual),
     db: Session = Depends(get_db)
@@ -85,6 +82,7 @@ async def unirse_liga_endpoint(liga_id: int,datos: UnirseLigaRequest,usuario_id:
         )
 
     return Response(status_code=200)
+
 @router.get('/ligas', status_code=200, response_model=list[LigaResponse])
 async def obtener_ligas_disponibles(usuario_id: int = Depends(obtener_id_usuario_actual), db: Session = Depends(get_db)):
     ligas = obtener_todas_las_ligas(db)
@@ -102,10 +100,6 @@ async def obtener_ligas_disponibles(usuario_id: int = Depends(obtener_id_usuario
         }
         for liga in ligas
     ]
-
-
-
-=======
 
 @router.delete('/ligas/{liga_id}/{club_id}', status_code=200)
 async def abandonar_liga_endpoint(liga_id: int, club_id: int, usuario_id: int = Depends(obtener_id_usuario_actual), db: Session = Depends(get_db)):
@@ -125,4 +119,4 @@ async def abandonar_liga_endpoint(liga_id: int, club_id: int, usuario_id: int = 
         raise HTTPException(status_code=400, detail=str(error))
 
     return {'message': 'Abandonaste la liga exitosamente'}
->>>>>>> origin/feature_IA-11_endpoint_para_abandonar_liga
+
