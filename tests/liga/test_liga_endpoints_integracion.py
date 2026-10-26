@@ -155,6 +155,36 @@ def crear_liga(cliente, club_id, ids_jugadores, comportamiento_id, usuario_id=1)
     return respuesta.json()["liga_id"]
 
 
+def datos_union(club_id, ids_jugadores, comportamiento_id, contrasena=None):
+    return {
+        "club_id": club_id,
+        "contrasena": contrasena,
+        "seleccion": {
+            "titulares": [
+                {
+                    "id_jugador": jugador_id,
+                    "id_comportamiento": comportamiento_id,
+                }
+                for jugador_id in ids_jugadores[:3]
+            ],
+            "suplentes": [
+                {"id_jugador": jugador_id}
+                for jugador_id in ids_jugadores[3:]
+            ],
+        },
+    }
+
+
+def crear_liga(cliente, club_id, ids_jugadores, comportamiento_id, usuario_id=1):
+    respuesta = cliente.post(
+        "/Ligas",
+        json=datos_liga(club_id, ids_jugadores, comportamiento_id),
+        headers=headers_con_token(usuario_id),
+    )
+    assert respuesta.status_code == 201
+    return respuesta.json()["liga_id"]
+
+
 def test_crear_liga_devuelve_201_y_persiste_la_seleccion(cliente):
     club_id, ids_jugadores, comportamiento_id = preparar_club_con_seleccion()
 
