@@ -1,6 +1,7 @@
 from enum import Enum
 
 from ..config.bd import Base
+from enum import Enum
 from sqlalchemy import Boolean, Column, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import relationship
 
