@@ -19,6 +19,7 @@ from ..services.liga_services import (
     unirse_liga,
     obtener_todas_las_ligas,
 )
+from ..ws.websocket_manager import websocket_manager
 
 router = APIRouter()
 
@@ -32,6 +33,18 @@ db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail='datos inválidos')
     except LigaExistenteError:
         raise HTTPException(status_code=409, detail='El nombre de la liga ya existe')
+
+
+    mensaje = {
+        "evento": "nueva_liga",
+        "liga_id": liga.id,
+        "nombre_liga": liga.nombre_liga,
+        "min_clubes": liga.min_equipos,
+        "max_clubes": liga.max_equipos,
+        "es_privada": liga.privada
+    }
+
+    await websocket_manager.broadcast(mensaje)
 
     return {
         'liga_id': liga.id,
