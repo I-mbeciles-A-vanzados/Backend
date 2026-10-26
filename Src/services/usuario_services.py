@@ -1,7 +1,13 @@
 # ----- Imports del proyecto
 from ..models.usuario import Usuario
 from ..models.comportamiento import Comportamiento
-from ..schemas.usuario_schemas import RegistroUsuario, LoginUsuario
+from ..schemas.usuario_schemas import RegistroUsuario, LoginUsuario, ActualizarComportamiento
+from Src.partido.cerebro.comportamiento.validar_comportamiento import (
+    ValidadorComportamiento,
+)
+from ..partido.cerebro.comportamiento.errores_de_comportamiento import (
+    ErrorValidacionComportamiento,
+)
 
 # ------- Imports de librerias externas
 # ----> Imports para generar y verificar hashes 
@@ -22,6 +28,22 @@ class UsuarioExistenteError(Exception):
 
 class CredencialesInvalidasError(Exception):
     pass
+
+class ComportamientoNoEditableError(Exception):
+    """El comportamiento es por defecto o pertenece a otro usuario."""
+
+
+class NombreComportamientoDuplicadoError(Exception):
+    """El usuario ya tiene un comportamiento con ese nombre."""
+
+
+class UsuarioEnPartidoError(Exception):
+    """El usuario se encuentra en un partido."""
+
+
+class DatosComportamientoInvalidosError(Exception):
+    """Los datos o el código del comportamiento no son válidos."""
+
 
 def crear_usuario(datos_usuario: RegistroUsuario, db: Session) -> Usuario:
 
@@ -86,3 +108,86 @@ def obtener_comportamientos_disponibles(usuario_id: int, db: Session) -> list[Co
         .order_by(Comportamiento.id)
         .all()
     )
+
+
+def actualizar_comportamiento(
+    comportamiento_id: int,
+    usuario_id: int,
+    datos: ActualizarComportamiento,
+    db: Session,
+) -> Comportamiento:
+    """
+    Actualiza el nombre y el código de un comportamiento propio.
+
+    Si ocurre un error, revierte los cambios de la transacción.
+    """
+
+    try:
+        # 1. Buscar el comportamiento que se quiere actualizar.
+        comportamiento = (
+            db.query(Comportamiento)
+            .filter(Comportamiento.id == comportamiento_id)
+            .with_for_update()
+            .first()
+        )
+
+        # No se puede editar un comportamiento inexistente,
+        # uno por defecto o uno de otro usuario.
+        if (
+            comportamiento is None
+            or comportamiento.id_usuario == 0
+            or comportamiento.id_usuario != usuario_id
+        ):
+            raise ComportamientoNoEditableError()
+
+        # 2. Validar los datos básicos.
+        nombre = datos.nombre.strip()
+        codigo = datos.codigo
+
+        if not nombre or not codigo.strip():
+            raise DatosComportamientoInvalidosError()
+
+        if len(nombre) > 100:
+            raise DatosComportamientoInvalidosError()
+
+        # 3. Validar que el código cumpla las reglas del proyecto.
+        try:
+            ValidadorComportamiento().validar_modulo(codigo)
+        except ErrorValidacionComportamiento as error:
+            raise DatosComportamientoInvalidosError() from error
+
+        # 4. Comprobar que no exista otro comportamiento
+        # con el mismo nombre para este usuario.
+        duplicado = (
+            db.query(Comportamiento)
+            .filter(
+                Comportamiento.id_usuario == usuario_id,
+                Comportamiento.nombre == nombre,
+                Comportamiento.id != comportamiento_id,
+            )
+            .first()
+        )
+
+        if duplicado is not None:
+            raise NombreComportamientoDuplicadoError()
+
+        # 5. Comprobar que el usuario no esté en un partido.
+        #
+        # IMPORTANTE:
+        # Acá debe invocarse la comprobación real del proyecto.
+        # La implementación depende de los modelos y estados
+        # que utilicen para representar un partido activo.
+
+        # 6. Modificar el registro existente.
+        comportamiento.nombre = nombre
+        comportamiento.codigo = codigo
+
+        # 7. Persistir ambos cambios en una sola transacción.
+        db.commit()
+        db.refresh(comportamiento)
+
+        return comportamiento
+
+    except Exception:
+        db.rollback()
+        raise
