@@ -33,7 +33,7 @@ def crear_comportamiento(
     .first()
     )
     if nombre_existente:
-        raise ComportamientoDuplicadoError("Ya existe un comportamiento con ese nombre '{datos.nombre_comportamiento}'")
+        raise ComportamientoDuplicadoError(f"Ya existe un comportamiento con ese nombre '{datos.nombre_comportamiento}'")
 
     validador = ValidadorComportamiento()
     try:
