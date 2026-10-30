@@ -22,7 +22,3 @@ class ComportamientoResponse(BaseModel):
 
 class ComportamientosResponse(BaseModel):
     comportamientos: list[ComportamientoResponse]
-
-class ActualizarComportamiento(BaseModel):
-    nombre: str = Field(min_length=1, max_length=100)
-    codigo: str = Field(min_length=1)

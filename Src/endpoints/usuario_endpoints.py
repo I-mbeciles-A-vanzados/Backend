@@ -5,18 +5,12 @@ from ..schemas.usuario_schemas import (
     ComportamientosResponse,
     LoginUsuario,
     RegistroUsuario,
-    ActualizarComportamiento,
 )
 
 from ..services.usuario_services import (
     DatosUsuarioInvalidosError,
     UsuarioExistenteError,
     CredencialesInvalidasError,
-    ComportamientoNoEditableError,
-    NombreComportamientoDuplicadoError,
-    UsuarioEnPartidoError,
-    DatosComportamientoInvalidosError,
-    actualizar_comportamiento,
     crear_usuario,
     login_usuario,
     obtener_comportamientos_disponibles,
@@ -69,51 +63,3 @@ def obtener_mis_comportamientos(
         ]
     }
 
-
-@router.put(
-    "/usuario/comportamientos/{comportamiento_id}",
-    status_code=200,
-)
-def modificar_comportamiento(
-    comportamiento_id: int,
-    datos: ActualizarComportamiento,
-    usuario_id: int = Depends(obtener_id_usuario_actual),
-    db: Session = Depends(get_db),
-):
-    try:
-        comportamiento = actualizar_comportamiento(
-            comportamiento_id=comportamiento_id,
-            usuario_id=usuario_id,
-            datos=datos,
-            db=db,
-        )
-
-    except ComportamientoNoEditableError:
-        raise HTTPException(
-            status_code=403,
-            detail="No puedes editar este comportamiento.",
-        )
-
-    except NombreComportamientoDuplicadoError:
-        raise HTTPException(
-            status_code=409,
-            detail="Ya existe un comportamiento con ese nombre.",
-        )
-
-    except UsuarioEnPartidoError:
-        raise HTTPException(
-            status_code=409,
-            detail="No puedes editar comportamientos mientras estás en un partido.",
-        )
-
-    except DatosComportamientoInvalidosError:
-        raise HTTPException(
-            status_code=400,
-            detail="Los datos o el código del comportamiento son inválidos.",
-        )
-
-    return {
-        "comportamiento_id": comportamiento.id,
-        "nombre": comportamiento.nombre,
-        "codigo": comportamiento.codigo,
-    }
