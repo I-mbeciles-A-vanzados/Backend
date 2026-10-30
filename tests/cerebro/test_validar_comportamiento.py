@@ -1,0 +1,194 @@
+import pytest
+
+from Src.partido.cerebro.comportamiento.errores_de_comportamiento import (
+    ErrorValidacionComportamiento,
+)
+from Src.partido.cerebro.comportamiento.validar_comportamiento import (
+    ValidadorComportamiento,
+)
+
+
+@pytest.fixture
+def validador():
+    return ValidadorComportamiento()
+
+
+def test_acepta_comportamiento_correcto(validador):
+    codigo = 'def comportamiento():\n    moverse_hacia("adelante", 50)\n'
+
+    assert validador.validar_modulo(codigo) is None
+
+
+def test_acepta_docstring_antes_de_comportamiento(validador):
+    codigo = (
+        '"""Decisión del jugador."""\n'
+        'def comportamiento():\n'
+        '    moverse_hacia("adelante", 50)\n'
+    )
+
+    assert validador.validar_modulo(codigo) is None
+
+
+@pytest.mark.parametrize(
+    ("codigo", "mensaje"),
+    [
+        ("", "Debe haber exactamente una función"),
+        (
+            "def comportamiento():\n    pass\n"
+            "def comportamiento():\n    pass\n",
+            "Debe haber exactamente una función",
+        ),
+        (
+            "def comportamiento(objetivo):\n    pass\n",
+            "no debe recibir argumentos",
+        ),
+        (
+            "valor = 1\ndef comportamiento():\n    pass\n",
+            "debe ser la primera instrucción",
+        ),
+        (
+            "import os\ndef comportamiento():\n    pass\n",
+            "Import",
+        ),
+        (
+            "class Estrategia:\n    pass\n"
+            "def comportamiento():\n    pass\n",
+            "ClassDef",
+        ),
+        (
+            "def comportamiento():\n    pass\n"
+            "def auxiliar():\n    pass\n",
+            "Definicion de funcion no permitida",
+        ),
+        (
+            "def comportamiento():\n    funcion_inexistente()\n",
+            "Llamada no permitida",
+        ),
+        (
+            'def comportamiento():\n    moverse_hacia("adelante")\n',
+            "no coincide con sus argumentos requeridos",
+        ),
+        (
+            'def comportamiento():\n    moverse_hacia("adelante", 50, 10)\n',
+            "no coincide con sus argumentos requeridos",
+        ),
+        (
+            'def comportamiento():\n'
+            '    moverse_hacia(direccion="adelante", rapidez=50)\n',
+            "no coincide con sus argumentos requeridos",
+        ),
+        (
+            "def comportamiento():\n    moverse_hacia(*valores)\n",
+            "No se permite desempaquetar argumentos",
+        ),
+        (
+            "def comportamiento():\n    moverse_hacia(**opciones)\n",
+            "No se permite desempaquetar argumentos",
+        ),
+        (
+            "async def comportamiento():\n    pass\n",
+            "Estructura no permitida",
+        ),
+        (
+            "def comportamiento(:\n    pass\n",
+            "Error de sintaxis",
+        ),
+    ],
+    ids=[
+        "sin-definicion",
+        "definicion-duplicada",
+        "comportamiento-con-argumentos",
+        "otra-instruccion-antes",
+        "import-no-permitido",
+        "clase-no-permitida",
+        "otra-funcion",
+        "primitiva-inexistente",
+        "faltan-argumentos",
+        "sobran-argumentos",
+        "nombre-de-argumento-invalido",
+        "desempaquetado-posicional",
+        "desempaquetado-con-nombre",
+        "funcion-asincrona",
+        "sintaxis-invalida",
+    ],
+)
+def test_rechaza_codigo_que_incumple_reglas(validador, codigo, mensaje):
+    with pytest.raises(ErrorValidacionComportamiento, match=mensaje):
+        validador.validar_modulo(codigo)
+
+
+@pytest.mark.parametrize(
+    "bucle",
+    [
+        "for objetivo in []:\n        moverse_hacia('adelante', 50)",
+        "while False:\n        moverse_hacia('adelante', 50)",
+        "async for objetivo in []:\n        moverse_hacia('adelante', 50)",
+        "resultado = [objetivo for objetivo in []]",
+        "resultado = {objetivo for objetivo in []}",
+        "resultado = {objetivo: objetivo for objetivo in []}",
+        "resultado = (objetivo for objetivo in [])",
+    ],
+    ids=[
+        "for",
+        "while",
+        "async-for",
+        "comprension-lista",
+        "comprension-conjunto",
+        "comprension-diccionario",
+        "expresion-generadora",
+    ],
+)
+def test_rechaza_bucles_y_comprensiones(validador, bucle):
+    codigo = f"def comportamiento():\n    {bucle}\n"
+
+    with pytest.raises(
+        ErrorValidacionComportamiento,
+        match="Estructura de bucle no permitida",
+    ):
+        validador.validar_modulo(codigo)
+
+
+def test_acepta_primitiva_con_argumentos_con_nombre(validador):
+    codigo = (
+        "def comportamiento():\n"
+        '    moverse_hacia(direccion="adelante", speed=50)\n'
+    )
+
+    assert validador.validar_modulo(codigo) is None
+
+
+def test_acepta_max_con_argumentos(validador):
+    codigo = "def comportamiento():\n    resultado = max(1, 2)\n"
+
+    assert validador.validar_modulo(codigo) is None
+
+
+def test_rechaza_max_sin_argumentos(validador):
+    codigo = "def comportamiento():\n    resultado = max()\n"
+
+    with pytest.raises(ErrorValidacionComportamiento, match="max.*al menos un argumento"):
+        validador.validar_modulo(codigo)
+
+
+def test_rechaza_argumentos_con_nombre_repetidos(validador):
+    codigo = (
+        "def comportamiento():\n"
+        '    moverse_hacia(direccion="adelante", '
+        'direccion="atras", speed=50)\n'
+    )
+
+    with pytest.raises(ErrorValidacionComportamiento, match="Argumento repetido"):
+        validador.validar_modulo(codigo)
+
+def test_acepta_acceso_a_coordenadas_con_subindice(validador):
+    codigo = (
+        "def comportamiento():\n"
+        "    pos = obtener_mi_posicion()\n"
+        "    pelota = obtener_posicion_pelota()\n"
+        "    distancia_x = abs(pos[0] - pelota[0])\n"
+        "    distancia_y = abs(pos[1] - pelota[1])\n"
+    )
+
+    # Si ast.Subscript fue agregado correctamente a _NODOS_PERMITIDOS,
+    # la validación debe pasar sin levantar excepciones.
+    assert validador.validar_modulo(codigo) is None
