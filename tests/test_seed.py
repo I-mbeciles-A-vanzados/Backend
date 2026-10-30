@@ -2,6 +2,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+import Src.partido.cerebro.comportamiento.cargador as modulo_cargador
 from Src.config.bd import Base
 from Src.config.comportamientos_default import COMPORTAMIENTOS_DEFAULT
 from Src.config.seed import cargar_comportamientos_default
@@ -55,8 +56,18 @@ def test_el_seed_es_idempotente(db, veces):
     for nombre in NOMBRES:
         assert db.query(Comportamiento).filter(Comportamiento.nombre == nombre).count() == 1
 
-def test_los_comportamientos_guardados_en_la_base_se_pueden_cargar_y_ejecutar(db):
+def test_los_comportamientos_guardados_en_la_base_se_pueden_cargar_y_ejecutar(
+    db, monkeypatch
+):
     cargar_comportamientos_default(db)
+
+    monkeypatch.setattr(
+        modulo_cargador,
+        "SessionLocal",
+        lambda: db,
+    )
+
     for fila in defaults(db):
-        cargado = cargar_comportamiento(fila.codigo, fila.id, fila.nombre, PRIMITIVAS)
+        cargado = cargar_comportamiento(fila.id, PRIMITIVAS)
+
         assert cargado.nombre == fila.nombre

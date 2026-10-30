@@ -1,6 +1,14 @@
+from enum import Enum
+
 from ..config.bd import Base
 from sqlalchemy import Boolean, Column, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import relationship
+
+class EstadoLiga(str, Enum):
+    ABIERTA = "ABIERTA"
+    LLENA = "LLENA"
+    EN_CURSO = "EN_CURSO"
+    FINALIZADA = "FINALIZADA"
 
 class Liga(Base):
     __tablename__ = "ligas"
@@ -12,7 +20,7 @@ class Liga(Base):
     max_equipos = Column(Integer, nullable=False)
     privada = Column(Boolean, nullable=False, default=False)
     contrasena = Column(String(255), nullable=True, default=None)
-    estado = Column(String(20), nullable=False, default="ABIERTA")
+    estado = Column(String(20), nullable=False, default=EstadoLiga.ABIERTA.value)
     creador_club_id = Column(Integer, ForeignKey("clubes.id"), nullable=False)
 
     # Relacion con ClubesEnLiga
