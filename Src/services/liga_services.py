@@ -33,6 +33,14 @@ class LigaIniciadaError(Exception):
     pass
 
 
+class LigaNoDisponibleError(Exception):
+    pass
+
+
+class ClubYaInscriptoError(Exception):
+    pass
+
+
 def _validar_datos_liga(datos: CrearLigaRequest) -> None:
     if not datos.nombre_liga or not datos.nombre_liga.strip():
         raise DatosLigaInvalidosError("El nombre de la liga es obligatorio")
