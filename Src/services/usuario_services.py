@@ -12,7 +12,7 @@ from argon2.exceptions import VerifyMismatchError
 
 # -----> Imports para base de datos
 from sqlalchemy.orm import Session
-
+from sqlalchemy import or_
 
 class DatosUsuarioInvalidosError(Exception):
     pass
@@ -71,21 +71,16 @@ def login_usuario(datos_login: LoginUsuario, db: Session) -> Usuario:
 
     return usuario
 
-
 def obtener_comportamientos_disponibles(usuario_id: int, db: Session) -> list[Comportamiento]:
-    comportamientos_propios = (
-        db.query(Comportamiento)
-        .filter(Comportamiento.id_usuario == usuario_id)
-        .order_by(Comportamiento.id)
-        .all()
-    )
-
-    if comportamientos_propios:
-        return comportamientos_propios
 
     return (
         db.query(Comportamiento)
-        .filter(Comportamiento.id_usuario == 0)
+        .filter(
+            or_(
+                Comportamiento.id_usuario == usuario_id,
+                Comportamiento.id_usuario == 0,
+            )
+        )
         .order_by(Comportamiento.id)
         .all()
     )

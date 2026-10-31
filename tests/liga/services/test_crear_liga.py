@@ -1,3 +1,4 @@
+# tests/liga/services/test_crear_liga.py
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -20,9 +21,15 @@ from Src.services.liga_services import (
 	LigaNoExisteError,
 	LigaNoDisponibleError,
 	SeleccionInvalidaError,
+	LigaNoEncontradaError,
+	ClubNoEncontradoError,
+	LigaNoAbandobaleError,
+	CreadorNoPuedeAbandonarError,
+	ClubNoPerteneceALigaError,
 	crear_liga,
 	unirse_liga,
 	obtener_todas_las_ligas,
+	abandonar_liga,
 )
 
 
@@ -75,6 +82,107 @@ def preparar_db_valida():
 	]
 	return db
 
+
+def preparar_db_abandono(
+    estado="ABIERTA",
+    usuario_club=1,
+    creador_club_id=10,
+    relacion_existente=True,
+    cantidad_clubes=2,
+):
+    db = MagicMock()
+
+    liga = SimpleNamespace(
+        id=1,
+        estado=estado,
+        creador_club_id=creador_club_id,
+        max_equipos=8,
+    )
+
+    club = SimpleNamespace(
+        id=20,
+        id_usuario=usuario_club,
+    )
+
+    relacion = (
+        SimpleNamespace(liga_id=1, club_id=20)
+        if relacion_existente
+        else None
+    )
+
+    db.get.side_effect = [liga, club]
+
+    consulta_relacion = MagicMock()
+    consulta_relacion.filter.return_value.first.return_value = relacion
+
+    consulta_seleccion = MagicMock()
+    consulta_seleccion.filter.return_value.delete.return_value = 1
+
+    consulta_cantidad = MagicMock()
+    consulta_cantidad.filter.return_value.count.return_value = cantidad_clubes
+
+    db.query.side_effect = [
+        consulta_relacion,
+        consulta_seleccion,
+        consulta_cantidad,
+    ]
+
+    return db, liga, relacion
+
+
+def crear_datos_union(club_id=20, contrasena=None):
+	return UnirseLigaRequest(
+		club_id=club_id,
+		contrasena=contrasena,
+		seleccion={
+			"titulares": [
+				{"id_jugador": jugador_id, "id_comportamiento": 1}
+				for jugador_id in (1, 2, 3)
+			],
+			"suplentes": [
+				{"id_jugador": jugador_id}
+				for jugador_id in (4, 5, 6)
+			]
+		}
+	)
+
+
+def preparar_db_union(privada=False, contrasena=None):
+	db = MagicMock()
+	liga = SimpleNamespace(
+		id=7,
+		privada=privada,
+		contrasena=contrasena,
+		estado="ABIERTA",
+		max_equipos=8
+	)
+	club = SimpleNamespace(id=20, id_usuario=1)
+	db.get.side_effect = [liga, club]
+
+	membresias = MagicMock()
+	membresias.filter.return_value.first.return_value = None
+	membresias.filter.return_value.count.return_value = 1
+	consulta_jugadores = MagicMock()
+	consulta_jugadores.filter.return_value.all.return_value = [
+		SimpleNamespace(id=jugador_id, id_club=20)
+		for jugador_id in range(1, 7)
+	]
+	consulta_comportamientos = MagicMock()
+	consulta_comportamientos.filter.return_value.all.return_value = [
+		SimpleNamespace(id=1, id_usuario=1)
+	]
+	db.query.side_effect = [
+		membresias,
+		membresias,
+		consulta_jugadores,
+		consulta_comportamientos
+	]
+	return db, liga
+
+
+# ---------------------------------------------------------------------------
+# Tests de crear_liga
+# ---------------------------------------------------------------------------
 
 def test_crear_liga_guarda_liga_y_seleccion_correctamente():
 	db = preparar_db_valida()
@@ -228,55 +336,9 @@ def test_crear_liga_hace_rollback_si_falla_la_persistencia():
 	db.rollback.assert_called_once()
 
 
-def crear_datos_union(club_id=20, contrasena=None):
-	return UnirseLigaRequest(
-		club_id=club_id,
-		contrasena=contrasena,
-		seleccion={
-			"titulares": [
-				{"id_jugador": jugador_id, "id_comportamiento": 1}
-				for jugador_id in (1, 2, 3)
-			],
-			"suplentes": [
-				{"id_jugador": jugador_id}
-				for jugador_id in (4, 5, 6)
-			]
-		}
-	)
-
-
-def preparar_db_union(privada=False, contrasena=None):
-	db = MagicMock()
-	liga = SimpleNamespace(
-		id=7,
-		privada=privada,
-		contrasena=contrasena,
-		estado="ABIERTA",
-		max_equipos=8
-	)
-	club = SimpleNamespace(id=20, id_usuario=1)
-	db.get.side_effect = [liga, club]
-
-	membresias = MagicMock()
-	membresias.filter.return_value.first.return_value = None
-	membresias.filter.return_value.count.return_value = 1
-	consulta_jugadores = MagicMock()
-	consulta_jugadores.filter.return_value.all.return_value = [
-		SimpleNamespace(id=jugador_id, id_club=20)
-		for jugador_id in range(1, 7)
-	]
-	consulta_comportamientos = MagicMock()
-	consulta_comportamientos.filter.return_value.all.return_value = [
-		SimpleNamespace(id=1, id_usuario=1)
-	]
-	db.query.side_effect = [
-		membresias,
-		membresias,
-		consulta_jugadores,
-		consulta_comportamientos
-	]
-	return db, liga
-
+# ---------------------------------------------------------------------------
+# Tests de unirse_liga
+# ---------------------------------------------------------------------------
 
 def test_unirse_liga_verifica_contrasena_de_liga_privada():
 	db, _ = preparar_db_union(privada=True, contrasena="secreta")
@@ -396,6 +458,12 @@ def test_unirse_liga_hace_rollback_si_falla_la_persistencia():
 		unirse_liga(crear_datos_union(), 7, 1, db)
 
 	db.rollback.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# Tests de obtener_todas_las_ligas
+# ---------------------------------------------------------------------------
+
 def test_obtener_todas_las_ligas_devuelve_lista_de_ligas():
 	db = MagicMock()
 	db.query.return_value.all.return_value = [
@@ -408,7 +476,7 @@ def test_obtener_todas_las_ligas_devuelve_lista_de_ligas():
 			privada=False,
 			contrasena=None,
 			creador_club_id=10,
-			estado = "ABIERTA",
+			estado="ABIERTA",
 		),
 		SimpleNamespace(
 			id=2,
@@ -419,7 +487,7 @@ def test_obtener_todas_las_ligas_devuelve_lista_de_ligas():
 			privada=True,
 			contrasena="secreta",
 			creador_club_id=20,
-			estado = "ABIERTA",
+			estado="ABIERTA",
 		),
 	]
 
@@ -442,3 +510,95 @@ def test_obtener_todas_las_ligas_devuelve_lista_de_ligas():
 	assert ligas[1].creador_club_id == 20
 	assert ligas[0].estado == "ABIERTA"
 	assert ligas[1].estado == "ABIERTA"
+
+
+# ---------------------------------------------------------------------------
+# Tests de abandonar_liga
+# ---------------------------------------------------------------------------
+
+def test_abandonar_liga_elimina_relacion_y_seleccion():
+    db, liga, relacion = preparar_db_abandono()
+
+    abandonar_liga(1, 20, 1, db)
+
+    db.delete.assert_called_once_with(relacion)
+    db.flush.assert_called_once_with()
+    db.commit.assert_called_once_with()
+    db.rollback.assert_not_called()
+
+
+def test_abandonar_liga_rechaza_liga_inexistente():
+    db = MagicMock()
+    db.get.return_value = None
+
+    with pytest.raises(
+        LigaNoEncontradaError,
+        match="La liga no existe",
+    ):
+        abandonar_liga(1, 20, 1, db)
+
+    db.query.assert_not_called()
+    db.commit.assert_not_called()
+
+
+def test_abandonar_liga_rechaza_estado_no_permitido():
+    db = MagicMock()
+    db.get.return_value = SimpleNamespace(
+        id=1,
+        estado="FINALIZADA",
+        creador_club_id=10,
+        max_equipos=8,
+    )
+
+    with pytest.raises(LigaNoAbandobaleError):
+        abandonar_liga(1, 20, 1, db)
+
+    db.query.assert_not_called()
+    db.commit.assert_not_called()
+
+
+def test_abandonar_liga_rechaza_al_club_creador():
+    db = MagicMock()
+
+    liga = SimpleNamespace(
+        id=1,
+        estado="ABIERTA",
+        creador_club_id=20,
+        max_equipos=8,
+    )
+
+    club = SimpleNamespace(id=20, id_usuario=1)
+    db.get.side_effect = [liga, club]
+
+    with pytest.raises(CreadorNoPuedeAbandonarError):
+        abandonar_liga(1, 20, 1, db)
+
+    db.query.assert_not_called()
+    db.commit.assert_not_called()
+
+
+def test_abandonar_liga_reabre_liga_llena_si_queda_lugar():
+    db, liga, _ = preparar_db_abandono(
+        estado="LLENA",
+        cantidad_clubes=7,
+    )
+
+    abandonar_liga(1, 20, 1, db)
+
+    assert liga.estado == "ABIERTA"
+    db.commit.assert_called_once_with()
+
+
+def test_abandonar_liga_hace_rollback_si_falla_el_commit():
+    db, _, _ = preparar_db_abandono()
+    db.commit.side_effect = SQLAlchemyError(
+        "Fallo de base de datos"
+    )
+
+    with pytest.raises(
+        DatosLigaInvalidosError,
+        match="No se pudo abandonar la liga",
+    ):
+        abandonar_liga(1, 20, 1, db)
+
+    db.rollback.assert_called_once_with()

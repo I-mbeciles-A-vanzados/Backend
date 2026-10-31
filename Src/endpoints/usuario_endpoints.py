@@ -44,7 +44,6 @@ def login(usuario: LoginUsuario, db: Session = Depends(get_db)):
         "token": token
     }
 
-
 @router.get("/usuario/comportamientos", response_model=ComportamientosResponse, status_code=200)
 def obtener_mis_comportamientos(
     usuario_id: int = Depends(obtener_id_usuario_actual),
@@ -58,6 +57,7 @@ def obtener_mis_comportamientos(
                 "comportamiento_id": comportamiento.id,
                 "nombre": comportamiento.nombre,
                 "codigo": comportamiento.codigo,
+                "es_default": comportamiento.id_usuario == 0
             }
             for comportamiento in comportamientos
         ]

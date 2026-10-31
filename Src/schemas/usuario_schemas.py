@@ -18,6 +18,7 @@ class ComportamientoResponse(BaseModel):
     comportamiento_id: int
     nombre: str
     codigo: str
+    es_default: bool
 
 
 class ComportamientosResponse(BaseModel):

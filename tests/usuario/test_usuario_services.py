@@ -5,6 +5,7 @@ from argon2 import PasswordHasher
 from types import SimpleNamespace
 
 from Src.models.usuario import Usuario
+from Src.models.comportamiento import Comportamiento
 from Src.schemas.usuario_schemas import RegistroUsuario, LoginUsuario
 from Src.services.usuario_services import (
     DatosUsuarioInvalidosError,
@@ -104,80 +105,57 @@ def test_login_usuario_lanza_error_si_la_contrasena_no_coincide():
     with pytest.raises(CredencialesInvalidasError):
         login_usuario(datos_login, db)
 
-def test_obtener_comportamientos_devuelve_los_comportamientos_propios():
+def test_obtener_comportamientos_devuelve_propios_y_defaults():
     db = MagicMock()
 
-    propios = [
-        SimpleNamespace(
-            id=10,
-            id_usuario=1,
-            nombre="Comportamiento propio",
-            codigo="def comportamiento(): pass",
-        )
-    ]
-
-    db.query.return_value.filter.return_value.order_by.return_value.all.return_value = propios
-
-    resultado = obtener_comportamientos_disponibles(1, db)
-
-    assert resultado == propios
-
-def test_obtener_comportamientos_devuelve_defaults_si_no_hay_comportamientos_propios():
-    db = MagicMock()
-
-    defaults = [
+    comportamientos = [
         SimpleNamespace(
             id=1,
-            id_usuario=0,
+            usuario_id=0,
             nombre="Buscar la pelota y patear",
             codigo="def comportamiento(): pass",
         ),
         SimpleNamespace(
             id=2,
-            id_usuario=0,
+            usuario_id=0,
             nombre="Ir al arco",
             codigo="def comportamiento(): pass",
         ),
         SimpleNamespace(
-            id=3,
-            id_usuario=0,
-            nombre="Ir al mediocampo",
+            id=10,
+            usuario_id=1,
+            nombre="Comportamiento propio",
             codigo="def comportamiento(): pass",
         ),
     ]
 
-    consulta_propios = MagicMock()
-    consulta_propios.filter.return_value.order_by.return_value.all.return_value = []
-
-    consulta_defaults = MagicMock()
-    consulta_defaults.filter.return_value.order_by.return_value.all.return_value = defaults
-
-    db.query.side_effect = [
-        consulta_propios,
-        consulta_defaults,
-    ]
+    db.query.return_value.filter.return_value.order_by.return_value.all.return_value = (
+        comportamientos
+    )
 
     resultado = obtener_comportamientos_disponibles(1, db)
 
-    assert resultado == defaults
+    assert resultado == comportamientos
     assert len(resultado) == 3
-    assert all(comportamiento.id_usuario == 0 for comportamiento in resultado)
+
+    assert any(c.usuario_id == 1 for c in resultado)
+    assert any(c.usuario_id == 0 for c in resultado)
+
+    db.query.assert_called_once_with(Comportamiento)
+    db.query.return_value.filter.assert_called_once()
+    db.query.return_value.filter.return_value.order_by.assert_called_once_with(
+        Comportamiento.id
+    )
 
 
-def test_obtener_comportamientos_devuelve_lista_vacia_si_no_hay_propios_ni_defaults():
+def test_obtener_comportamientos_devuelve_lista_vacia_si_no_hay_resultados():
     db = MagicMock()
 
-    consulta_propios = MagicMock()
-    consulta_propios.filter.return_value.order_by.return_value.all.return_value = []
-
-    consulta_defaults = MagicMock()
-    consulta_defaults.filter.return_value.order_by.return_value.all.return_value = []
-
-    db.query.side_effect = [
-        consulta_propios,
-        consulta_defaults,
-    ]
+    db.query.return_value.filter.return_value.order_by.return_value.all.return_value = []
 
     resultado = obtener_comportamientos_disponibles(1, db)
 
     assert resultado == []
+
+    db.query.assert_called_once_with(Comportamiento)
+    db.query.return_value.filter.assert_called_once()

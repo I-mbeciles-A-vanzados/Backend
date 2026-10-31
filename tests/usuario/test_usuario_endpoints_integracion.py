@@ -13,7 +13,7 @@ from Src.config.seed import cargar_comportamientos_default
 def limpiar_usuarios():
     db = SessionLocal()
     try:
-        db.query(Comportamiento).filter(Comportamiento.id_usuario != 0).delete()
+        db.query(Comportamiento).delete()
         db.query(Usuario).delete()
         db.commit()
     finally:
@@ -23,7 +23,7 @@ def limpiar_usuarios():
 
     db = SessionLocal()
     try:
-        db.query(Comportamiento).filter(Comportamiento.id_usuario != 0).delete()
+        db.query(Comportamiento).delete()
         db.query(Usuario).delete()
         db.commit()
     finally:
@@ -154,56 +154,72 @@ def test_obtener_comportamientos_devuelve_los_tres_defaults_si_el_usuario_no_tie
 
     assert respuesta.status_code == 200
 
-    cuerpo = respuesta.json()
+    comportamientos = respuesta.json()["comportamientos"]
 
-    assert "comportamientos" in cuerpo
-    assert len(cuerpo["comportamientos"]) == 3
+    assert len(comportamientos) == 3
 
     assert [
         comportamiento["nombre"]
-        for comportamiento in cuerpo["comportamientos"]
+        for comportamiento in comportamientos
     ] == [
         nombre
         for nombre, _ in COMPORTAMIENTOS_DEFAULT
     ]
 
-    for comportamiento in cuerpo["comportamientos"]:
+    for comportamiento in comportamientos:
         assert set(comportamiento) == {
             "comportamiento_id",
             "nombre",
             "codigo",
+            "es_default",
         }
         assert isinstance(comportamiento["comportamiento_id"], int)
         assert isinstance(comportamiento["nombre"], str)
         assert isinstance(comportamiento["codigo"], str)
+        assert comportamiento["es_default"] is True
 
 
-def test_obtener_comportamientos_devuelve_los_propios_si_el_usuario_tiene(
-    cliente_autenticado,
-):
+def test_obtener_comportamientos_devuelve_propios_y_defaults(cliente_autenticado):
     db = SessionLocal()
 
-    propio = Comportamiento(
-        id_usuario=1,
-        nombre="Comportamiento propio",
-        codigo="def comportamiento(): pass",
-    )
+    try:
+        cargar_comportamientos_default(db)
 
-    db.add(propio)
-    db.commit()
-    db.refresh(propio)
-    propio_id = propio.id
-    db.close()
+        propio = Comportamiento(
+            id_usuario=1,
+            nombre="Comportamiento propio",
+            codigo="def comportamiento(): pass",
+        )
+
+        db.add(propio)
+        db.commit()
+        db.refresh(propio)
+
+        propio_id = propio.id
+    finally:
+        db.close()
 
     respuesta = cliente_autenticado.get("/usuario/comportamientos")
 
     assert respuesta.status_code == 200
-    assert respuesta.json() == {
-        "comportamientos": [
-            {
-                "comportamiento_id": propio_id,
-                "nombre": "Comportamiento propio",
-                "codigo": "def comportamiento(): pass",
-            }
-        ]
+
+    comportamientos = respuesta.json()["comportamientos"]
+
+    assert len(comportamientos) == 4
+
+    defaults = [
+        c for c in comportamientos if c["es_default"] is True
+    ]
+    propios = [
+        c for c in comportamientos if c["es_default"] is False
+    ]
+
+    assert len(defaults) == 3
+    assert len(propios) == 1
+
+    assert propios[0] == {
+        "comportamiento_id": propio_id,
+        "nombre": "Comportamiento propio",
+        "codigo": "def comportamiento(): pass",
+        "es_default": False,
     }
