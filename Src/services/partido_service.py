@@ -10,7 +10,11 @@ from ..schemas.partido_schemas import (
     CrearAmistosoRequest,
     UnirseAmistosoRequest,
 )
-
+from ..models.partido import (
+    ControlCambiosPartido,
+    Partido,
+    SeleccionPartido,
+)
 from ..partido.cerebro.cerebro_jugador import CerebroLocal
 from ..partido.direccion.director_del_partido import DirectorDelPartido
 from ..partido.engine.motor_de_juego import MotorDeJuego
@@ -300,6 +304,13 @@ def unirse_amistoso(
                         jugador in datos.titulares
                     ),
                     id_comportamiento=jugador.id_comportamiento,
+                )
+            )
+            db.add(
+                ControlCambiosPartido(
+                    partido_id=partido_id,
+                    ultimo_entretiempo=0,
+                    pendientes={},
                 )
             )
 
