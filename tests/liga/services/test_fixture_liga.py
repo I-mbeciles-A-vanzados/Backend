@@ -1,0 +1,223 @@
+import pytest
+
+from Src.models.ligas import Liga, EstadoLiga, ClubesEnLiga
+from Src.models.club import Club
+from Src.models.partido import Partido
+from Src.models.usuario import Usuario
+
+from Src.services.liga_services import (
+    generar_fixture,
+    LigaNoExisteError,
+    LigaIniciadaError,
+    FixtureYaGeneradoError,
+    FixtureNoValidoError,
+)
+
+from Src.config.bd import Base
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+@pytest.fixture
+def db():
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+
+    TestingSessionLocal = sessionmaker(
+        autocommit=False,
+        autoflush=False,
+        bind=engine,
+    )
+
+    Base.metadata.create_all(bind=engine)
+
+    session = TestingSessionLocal()
+
+    try:
+        yield session
+    finally:
+        session.close()
+        Base.metadata.drop_all(bind=engine)
+        engine.dispose()
+
+def crear_liga_con_clubes(db, cantidad_clubes, estado=EstadoLiga.INICIADA.value):
+    clubes = []
+
+    for i in range(cantidad_clubes):
+        club = Club(
+            nombre_club=f"Club {i + 1}",
+            id_usuario=i + 1,
+        )
+        db.add(club)
+        clubes.append(club)
+
+    db.flush()
+
+    liga = Liga(
+        nombre_liga="Liga de prueba",
+        duracion_partido=10,
+        min_equipos=2,
+        max_equipos=10,
+        privada=False,
+        estado=estado,
+        creador_club_id=clubes[0].id,
+    )
+
+    db.add(liga)
+    db.flush()
+
+    for club in clubes:
+        db.add(
+            ClubesEnLiga(
+                liga_id=liga.id,
+                club_id=club.id,
+                es_creador=(club.id == clubes[0].id),
+            )
+        )
+
+    db.commit()
+
+    return liga, clubes
+
+
+def test_generar_fixture_con_cuatro_clubes(db):
+    liga, clubes = crear_liga_con_clubes(db, 4)
+
+    resultado = generar_fixture(liga.id, db)
+
+    partidos = (
+        db.query(Partido)
+        .filter(Partido.liga_id == liga.id)
+        .order_by(Partido.numero_fecha)
+        .all()
+    )
+
+    assert resultado["liga_id"] == liga.id
+    assert resultado["total_partidos"] == 6
+    assert resultado["total_fechas"] == 3
+
+    assert len(partidos) == 6
+
+
+def test_generar_fixture_enfrenta_todos_los_clubes_una_vez(db):
+    liga, clubes = crear_liga_con_clubes(db, 4)
+
+    generar_fixture(liga.id, db)
+
+    partidos = (
+        db.query(Partido)
+        .filter(Partido.liga_id == liga.id)
+        .all()
+    )
+
+    enfrentamientos = {
+        frozenset((p.club_creador_id, p.club_invitado_id))
+        for p in partidos
+    }
+
+    enfrentamientos_esperados = {
+        frozenset((clubes[i].id, clubes[j].id))
+        for i in range(4)
+        for j in range(i + 1, 4)
+    }
+
+    assert enfrentamientos == enfrentamientos_esperados
+
+
+def test_generar_fixture_no_repite_enfrentamientos(db):
+    liga, _ = crear_liga_con_clubes(db, 4)
+
+    generar_fixture(liga.id, db)
+
+    partidos = (
+        db.query(Partido)
+        .filter(Partido.liga_id == liga.id)
+        .all()
+    )
+
+    enfrentamientos = [
+        frozenset((p.club_creador_id, p.club_invitado_id))
+        for p in partidos
+    ]
+
+    assert len(enfrentamientos) == len(set(enfrentamientos))
+
+
+def test_generar_fixture_no_repite_clubes_en_una_fecha(db):
+    liga, _ = crear_liga_con_clubes(db, 4)
+
+    generar_fixture(liga.id, db)
+
+    partidos = (
+        db.query(Partido)
+        .filter(Partido.liga_id == liga.id)
+        .all()
+    )
+
+    fechas = {}
+
+    for partido in partidos:
+        fechas.setdefault(partido.numero_fecha, []).append(partido)
+
+    for partidos_fecha in fechas.values():
+        clubes_fecha = []
+
+        for partido in partidos_fecha:
+            clubes_fecha.extend([
+                partido.club_creador_id,
+                partido.club_invitado_id,
+            ])
+
+        assert len(clubes_fecha) == len(set(clubes_fecha))
+
+
+def test_generar_fixture_con_cantidad_impar_de_clubes(db):
+    liga, _ = crear_liga_con_clubes(db, 3)
+
+    resultado = generar_fixture(liga.id, db)
+
+    partidos = (
+        db.query(Partido)
+        .filter(Partido.liga_id == liga.id)
+        .all()
+    )
+
+    assert resultado["total_partidos"] == 3
+    assert resultado["total_fechas"] == 3
+    assert len(partidos) == 3
+
+
+def test_generar_fixture_no_permite_liga_inexistente(db):
+    with pytest.raises(LigaNoExisteError):
+        generar_fixture(9999, db)
+
+
+def test_generar_fixture_no_permite_liga_no_iniciada(db):
+    liga, _ = crear_liga_con_clubes(
+        db,
+        4,
+        estado=EstadoLiga.ABIERTA.value,
+    )
+
+    with pytest.raises(LigaIniciadaError):
+        generar_fixture(liga.id, db)
+
+
+def test_generar_fixture_no_permite_generarlo_dos_veces(db):
+    liga, _ = crear_liga_con_clubes(db, 4)
+
+    generar_fixture(liga.id, db)
+
+    with pytest.raises(FixtureYaGeneradoError):
+        generar_fixture(liga.id, db)
+
+
+def test_generar_fixture_no_permite_menos_de_dos_clubes(db):
+    liga, _ = crear_liga_con_clubes(db, 1)
+
+    with pytest.raises(FixtureNoValidoError):
+        generar_fixture(liga.id, db)
