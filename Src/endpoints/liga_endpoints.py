@@ -5,7 +5,14 @@ from Src.models.ligas import Liga
 
 from ..config.bd import get_db
 from ..config.security import obtener_id_usuario_actual
-from ..schemas.liga_schemas import CrearLigaRequest, UnirseLigaRequest, LigaResponse
+from ..schemas.liga_schemas import (
+    LigaResponse,
+    CrearLigaRequest,
+    UnirseLigaRequest,
+    UnirseLigaRequest,
+    FixtureResponse,
+    GenerarFixtureResponse
+)
 from ..services.liga_services import (
     ClubYaInscriptoError,
     DatosLigaInvalidosError,
@@ -19,6 +26,13 @@ from ..services.liga_services import (
     crear_liga,
     unirse_liga,
     obtener_todas_las_ligas,
+)
+from ..services.liga_services import (
+    generar_fixture,
+    LigaNoExisteError,
+    LigaIniciadaError,
+    FixtureYaGeneradoError,
+    FixtureNoValidoError
 )
 from ..ws.websocket_manager import websocket_manager
 
@@ -73,6 +87,7 @@ async def unirse_liga_endpoint(liga_id: int,datos: UnirseLigaRequest,usuario_id:
         raise HTTPException(status_code=422, detail=str(error))
 
     return Response(status_code=200)
+
 @router.get('/ligas', status_code=200, response_model=list[LigaResponse])
 async def obtener_ligas_disponibles(usuario_id: int = Depends(obtener_id_usuario_actual), db: Session = Depends(get_db)):
     ligas = obtener_todas_las_ligas(db)
@@ -90,3 +105,32 @@ async def obtener_ligas_disponibles(usuario_id: int = Depends(obtener_id_usuario
         }
         for liga in ligas
     ]
+
+@router.post("/{liga_id}/fixture", response_model=GenerarFixtureResponse,status_code=201)
+def generar_fixture_endpoint(liga_id: int, db: Session = Depends(get_db)):
+    try:
+        return generar_fixture(liga_id, db)
+
+    except LigaNoExisteError as error:
+        raise HTTPException(
+            status_code=404,
+            detail=str(error)
+        )
+
+    except LigaIniciadaError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
+
+    except FixtureYaGeneradoError as error:
+        raise HTTPException(
+            status_code=409,
+            detail=str(error)
+        )
+
+    except FixtureNoValidoError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
