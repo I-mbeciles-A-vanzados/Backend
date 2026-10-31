@@ -386,3 +386,45 @@ def generar_fixture(liga_id: int, db: Session) -> dict:
         "total_partidos": len(partidos),
         "total_fechas": len(fixture),
     }
+
+def obtener_fixture(liga_id: int, db: Session) -> dict:
+    liga = db.get(Liga, liga_id)
+
+    if liga is None:
+        raise LigaNoExisteError("La liga no existe")
+
+    partidos = (
+        db.query(Partido)
+        .filter(Partido.liga_id == liga_id)
+        .order_by(
+            Partido.numero_fecha.asc(),
+            Partido.id.asc(),
+        )
+        .all()
+    )
+
+    fechas = {}
+
+    for partido in partidos:
+        numero_fecha = partido.numero_fecha
+
+        if numero_fecha not in fechas:
+            fechas[numero_fecha] = []
+
+        fechas[numero_fecha].append({
+            "partido_id": partido.id,
+            "club_creador_id": partido.club_creador_id,
+            "club_invitado_id": partido.club_invitado_id,
+            "estado": partido.estado,
+        })
+
+    return {
+        "liga_id": liga_id,
+        "fechas": [
+            {
+                "numero_fecha": numero_fecha,
+                "partidos": partidos_fecha,
+            }
+            for numero_fecha, partidos_fecha in fechas.items()
+        ],
+    }
