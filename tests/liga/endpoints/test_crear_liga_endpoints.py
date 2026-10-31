@@ -11,7 +11,6 @@ from Src.models.jugador import Jugador
 from Src.models.ligas import ClubesEnLiga, Liga, SeleccionLiga
 from Src.models.usuario import Usuario
 
-
 @pytest.fixture(autouse=True)
 def limpiar_datos():
     db = SessionLocal()

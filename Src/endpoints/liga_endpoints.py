@@ -7,6 +7,7 @@ from ..config.bd import get_db
 from ..config.security import obtener_id_usuario_actual
 from ..schemas.liga_schemas import CrearLigaRequest, UnirseLigaRequest, LigaResponse
 from ..services.liga_services import (
+    ClubYaInscriptoError,
     DatosLigaInvalidosError,
     AccesoLigaDenegadoError,
     ContrasenaLigaIncorrectaError,
