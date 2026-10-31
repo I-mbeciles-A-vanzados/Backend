@@ -24,15 +24,12 @@ class JugadorEnPartidoNoExisteError(Exception):
 class PartidoNoExisteError(Exception):
     pass
 
-
+# para evitar condiciones de carrera entre el que solicita el cambio y el que aplica el entretiempo
 def _bloquear_control(
     db: Session,
     partido_id: int,
 ) -> ControlCambiosPartido:
-    """
-    Bloquea la fila de ControlCambiosPartido para evitar condiciones de 
-    carrera entre el que solicita el cambio y el que aplica el entretiempo.
-    """
+
     resultado = db.execute(
         update(ControlCambiosPartido)
         .where(ControlCambiosPartido.partido_id == partido_id)
@@ -172,16 +169,7 @@ def aplicar_cambios_entretiempo(
     partido_id: int,
     numero_entretiempo: int,
 ) -> list[dict] | None:
-    """
-    Devuelve:
-      - None si ese entretiempo ya fue procesado.
-      - [] si se procesó sin cambios.
-      - Una lista con los cambios aplicados en otro caso.
-
-    Los campos jugador_sale y jugador_entra son internos:
-    permiten actualizar el director sin confundir Jugador.id
-    con SeleccionPartido.id.
-    """
+    
     try:
         control = _bloquear_control(db, partido_id)
 
