@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class JugadorSeleccionRequest(BaseModel):
@@ -20,9 +20,17 @@ class CrearAmistosoRequest(BaseModel):
     id_invitado: int
     seleccion: SeleccionClubRequest
 
+
 class AmistosoResponse(BaseModel):
     amistoso_id: int
     tipo: str
     estado: str
     club_creador_id: int
     club_invitado_id: int
+
+
+class SolicitarCambioRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    titular: int = Field(strict=True, gt=0)
+    suplente: int = Field(strict=True, gt=0)
