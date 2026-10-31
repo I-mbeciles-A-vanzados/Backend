@@ -56,6 +56,7 @@ class DirectorDelPartido:
         posicion_pelota_saque,
         posiciones_jugadores_saque: Mapping[int, object],
         comportamientos_asignados: Mapping[int, int],
+        procesar_entretiempo = None,
     ):
         """
         posicion_pelota_saque:
@@ -109,6 +110,7 @@ class DirectorDelPartido:
         self._total_ticks_partido = total_ticks_partido
         self._saque_pelota = posicion_pelota_saque
         self._saque_jugadores = dict(posiciones_jugadores_saque)
+        self._procesar_entretiempo = procesar_entretiempo
 
         # Relaciona cada titular activo con su comportamiento.
         self._comportamientos_asignados = dict(
@@ -273,29 +275,63 @@ class DirectorDelPartido:
         self,
         numero_entretiempo: int,
     ) -> None:
-        """
-        Gestiona un entretiempo.
+        if self._procesar_entretiempo is None:
+            raise RuntimeError(
+                "Falta configurar el procesamiento del entretiempo"
+            )
 
-        Notifica al frontend, aplica las sustituciones pendientes
-        y espera antes de reanudar el juego.
-
-        No procesa ticks ni reinicia el estado del partido.
-        """
-        # 1. Notificar el comienzo del entretiempo.
-        """mensaje = crear_mensaje_entretiempo(
-            self._estado,
-            numero_entretiempo,
+        cambios = self._procesar_entretiempo(
+            numero_entretiempo
         )
+
+        # Una segunda llamada para el mismo entretiempo no
+        # vuelve a aplicar cambios ni a publicar el evento.
+        if cambios is None:
+            return
+
+        for cambio in cambios:
+            sale = cambio["jugador_sale"]
+            entra = cambio["jugador_entra"]
+
+            equipo = next(
+                equipo
+                for equipo in self._estado.equipos
+                if equipo.tiene_jugador(sale)
+            )
+
+            titular = equipo.jugador(sale)
+            suplente = equipo.jugador(entra)
+
+            titular.reemplazar_por(
+                suplente,
+                cambio["comportamiento"],
+            )
+
+            self._comportamientos_asignados.pop(sale)
+            self._comportamientos_asignados[entra] = (
+                cambio["comportamiento"]
+            )
+
+            # Un gol posterior debe reposicionar al nuevo titular
+            # en el lugar de saque que ocupaba quien salió.
+            posicion_saque = self._saque_jugadores[sale]
+            self._saque_jugadores[sale] = (0, 0)
+            self._saque_jugadores[entra] = posicion_saque
 
         await websocket_manager.broadcast_a_partido(
             self._estado.partido_id,
-            mensaje,
-        )"""
+            {
+                "event": "entretiempo",
+                "cambios": [
+                    {
+                        "sale": cambio["sale"],
+                        "entra": cambio["entra"],
+                    }
+                    for cambio in cambios
+                ],
+            },
+        )
 
-        # 2. Aplicar las sustituciones pendientes.
-        self._aplicar_cambios_solicitados()
-
-        # 3. Esperar sin avanzar el reloj deportivo.
         await asyncio.sleep(
             DURACION_ENTRETIEMPO_SEGUNDOS
         )
