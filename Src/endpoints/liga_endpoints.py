@@ -23,17 +23,15 @@ from ..services.liga_services import (
     LigaExistenteError,
     SeleccionInvalidaError,
     LigaNoExisteError,
+    FixtureYaGeneradoError,
+    FixtureNoValidoError,
+    obtener_fixture,
+    generar_fixture,
     crear_liga,
     unirse_liga,
     obtener_todas_las_ligas,
 )
-from ..services.liga_services import (
-    generar_fixture,
-    LigaNoExisteError,
-    LigaIniciadaError,
-    FixtureYaGeneradoError,
-    FixtureNoValidoError
-)
+
 from ..ws.websocket_manager import websocket_manager
 
 router = APIRouter()
@@ -123,3 +121,11 @@ def generar_fixture_endpoint(liga_id: int,db: Session = Depends(get_db),
 
     except FixtureNoValidoError as error:
         raise HTTPException(status_code=400, detail=str(error))
+
+@router.get("/ligas/{liga_id}/fixture", response_model=FixtureResponse, status_code=200)
+def obtener_fixture_endpoint(liga_id: int, db: Session = Depends(get_db), usuario_id: int = Depends(obtener_id_usuario_actual)):
+    try:
+        return obtener_fixture(liga_id, db)
+
+    except LigaNoExisteError as error:
+        raise HTTPException(status_code=404, detail=str(error))
