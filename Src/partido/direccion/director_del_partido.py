@@ -9,8 +9,7 @@ Colaboradores:
         EstadoPartido. Usa equipos, sumar_gol, reposicionar y avanzar_tick.
     cerebro:
         CerebroLocal.decidir(
-            id_jugador,
-            id_comportamiento,
+            jugador,
             percepcion,
             constantes,
         ) -> Intencion
@@ -55,7 +54,6 @@ class DirectorDelPartido:
         total_ticks_partido: int,
         posicion_pelota_saque,
         posiciones_jugadores_saque: Mapping[int, object],
-        comportamientos_asignados: Mapping[int, int],
     ):
         """
         posicion_pelota_saque:
@@ -64,15 +62,10 @@ class DirectorDelPartido:
         posiciones_jugadores_saque:
             Posiciones de los jugadores después de un gol.
 
-        comportamientos_asignados:
-            Diccionario que relaciona cada titular con su
-            comportamiento asignado.
-
         PRE:
             posiciones_jugadores_saque contiene una posición para
             cada titular.
-            comportamientos_asignados contiene un comportamiento
-            para cada titular.
+            Cada titular en el estado tiene un comportamiento cargado.
 
         POST:
             El director queda preparado para orquestar el partido.
@@ -94,13 +87,16 @@ class DirectorDelPartido:
                 f"{sorted(faltan_posiciones)}"
             )
 
-        faltan_comportamientos = (
-            ids_titulares - set(comportamientos_asignados)
-        )
-        if faltan_comportamientos:
+        titulares_sin_comportamiento = [
+            jugador.id_jugador
+            for equipo in estado.equipos
+            for jugador in equipo.titulares
+            if jugador.comportamiento_cargado is None
+        ]
+        if titulares_sin_comportamiento:
             raise ValueError(
-                "Faltan comportamientos asignados para los jugadores: "
-                f"{sorted(faltan_comportamientos)}"
+                "Faltan comportamientos cargados para los jugadores: "
+                f"{sorted(titulares_sin_comportamiento)}"
             )
 
         self._estado = estado
@@ -109,11 +105,6 @@ class DirectorDelPartido:
         self._total_ticks_partido = total_ticks_partido
         self._saque_pelota = posicion_pelota_saque
         self._saque_jugadores = dict(posiciones_jugadores_saque)
-
-        # Relaciona cada titular activo con su comportamiento.
-        self._comportamientos_asignados = dict(
-            comportamientos_asignados
-        )
 
         # Cada club tiene como máximo una sustitución pendiente.
         # El valor es (id_titular, id_suplente) o None.
@@ -311,13 +302,13 @@ class DirectorDelPartido:
 
         # 1. PERCIBIR Y DECIDIR.
         intenciones = {
-            id_jugador: self._cerebro.decidir(
-                id_jugador,
-                self._comportamientos_asignados[id_jugador],
-                percepcion_de(estado, id_jugador),
-                constantes_de(estado, id_jugador),
+            jugador.id_jugador: self._cerebro.decidir(
+                jugador,
+                percepcion_de(estado, jugador.id_jugador),
+                constantes_de(estado, jugador.id_jugador),
             )
-            for id_jugador in self._ids_titulares_de(estado)
+            for equipo in estado.equipos
+            for jugador in equipo.titulares
         }
 
         # 2. RESOLVER.
@@ -396,12 +387,11 @@ class DirectorDelPartido:
             suplente.es_titular = True
 
             # Transferir el comportamiento al nuevo titular.
-            id_comportamiento = (
-                self._comportamientos_asignados.pop(id_titular)
+            suplente.cambiar_comportamiento(
+                titular.id_comportamiento,
+                titular.comportamiento_cargado,
             )
-            self._comportamientos_asignados[id_suplente] = (
-                id_comportamiento
-            )
+            titular.cambiar_comportamiento(None, None)
 
         # Limpiar las solicitudes sin eliminar las claves de los clubes.
         for id_club in self._cambios_pendientes:
