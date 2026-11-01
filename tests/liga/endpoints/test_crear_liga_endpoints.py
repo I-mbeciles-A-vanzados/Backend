@@ -154,35 +154,47 @@ def crear_liga(cliente, club_id, ids_jugadores, comportamiento_id, usuario_id=1)
     return respuesta.json()["liga_id"]
 
 
-def datos_union(club_id, ids_jugadores, comportamiento_id, contrasena=None):
-    return {
-        "club_id": club_id,
-        "contrasena": contrasena,
-        "seleccion": {
-            "titulares": [
-                {
-                    "id_jugador": jugador_id,
-                    "id_comportamiento": comportamiento_id,
-                }
-                for jugador_id in ids_jugadores[:3]
-            ],
-            "suplentes": [
-                {"id_jugador": jugador_id}
-                for jugador_id in ids_jugadores[3:]
-            ],
-        },
-    }
+def preparar_liga_para_abandono(cliente, agregar_club_secundario=True):
+    # usuario 1 crea la liga
+    club_creador_id, ids_jugadores, comportamiento_id = (
+        preparar_club_con_seleccion(1)
+    )
 
+    # El usuario 2 tendrá otro club que podrá abandonar la liga
+    club_secundario_id, _, _ = preparar_club_con_seleccion(2)
 
-def crear_liga(cliente, club_id, ids_jugadores, comportamiento_id, usuario_id=1):
     respuesta = cliente.post(
         "/Ligas",
-        json=datos_liga(club_id, ids_jugadores, comportamiento_id),
-        headers=headers_con_token(usuario_id),
+        json=datos_liga(
+            club_creador_id,
+            ids_jugadores,
+            comportamiento_id,
+        ),
+        headers=headers_con_token(1),
     )
-    assert respuesta.status_code == 201
-    return respuesta.json()["liga_id"]
 
+    assert respuesta.status_code == 201
+    liga_id = respuesta.json()["liga_id"]
+
+    db = SessionLocal()
+    try:
+        if agregar_club_secundario:
+            db.add(
+                ClubesEnLiga(
+                    liga_id=liga_id,
+                    club_id=club_secundario_id,
+                )
+            )
+            db.commit()
+    finally:
+        db.close()
+
+    return liga_id, club_creador_id, club_secundario_id
+
+
+# ---------------------------------------------------------------------------
+# Tests de creación de liga
+# ---------------------------------------------------------------------------
 
 def test_crear_liga_devuelve_201_y_persiste_la_seleccion(cliente):
     club_id, ids_jugadores, comportamiento_id = preparar_club_con_seleccion()
@@ -306,9 +318,73 @@ def test_crear_liga_sin_seleccion_devuelve_422(cliente):
     assert respuesta.json()["detail"][0]["loc"] == ["body", "seleccion"]
 
 
+def test_crear_liga_emite_evento_nueva_liga(cliente):
+    club_id, ids_jugadores, comportamiento_id = preparar_club_con_seleccion()
+
+    datos = datos_liga(club_id, ids_jugadores, comportamiento_id)
+
+    with patch(
+        "Src.ws.websocket_manager.websocket_manager.broadcast",
+        new_callable=AsyncMock,
+    ) as broadcast_mock:
+
+        respuesta = cliente.post(
+            "/Ligas",
+            json=datos,
+            headers=headers_con_token(1),
+        )
+
+    assert respuesta.status_code == 201
+
+    liga_id = respuesta.json()["liga_id"]
+
+    mensaje_esperado = {
+        "evento": "nueva_liga",
+        "liga_id": liga_id,
+        "nombre_liga": "Liga Apertura",
+        "min_clubes": 3,
+        "max_clubes": 8,
+        "es_privada": False,
+    }
+
+    broadcast_mock.assert_awaited_once_with(mensaje_esperado)
+
+
+def test_crear_liga_no_emite_evento_si_el_nombre_ya_existe(cliente):
+    club_id, ids_jugadores, comportamiento_id = preparar_club_con_seleccion()
+
+    datos = datos_liga(club_id, ids_jugadores, comportamiento_id)
+
+    primera_respuesta = cliente.post(
+        "/Ligas",
+        json=datos,
+        headers=headers_con_token(1),
+    )
+
+    assert primera_respuesta.status_code == 201
+
+    with patch(
+        "Src.ws.websocket_manager.websocket_manager.broadcast",
+        new_callable=AsyncMock,
+    ) as broadcast_mock:
+
+        segunda_respuesta = cliente.post(
+            "/Ligas",
+            json=datos,
+            headers=headers_con_token(1),
+        )
+
+    assert segunda_respuesta.status_code == 409
+    broadcast_mock.assert_not_awaited()
+
+
+# ---------------------------------------------------------------------------
+# Tests de unirse a liga
+# ---------------------------------------------------------------------------
+
 def test_unirse_liga_devuelve_200_y_persiste_la_seleccion(cliente):
     club_creador, ids_creador, comportamiento_id = preparar_club_con_seleccion(1)
-    club_invitado, ids_jugadores, comportamiento_id = preparar_club_con_seleccion(2)
+    club_invitado, ids_jugadores, _ = preparar_club_con_seleccion(2)
     liga_id = crear_liga(
         cliente,
         club_creador,
@@ -543,11 +619,18 @@ def test_unirse_liga_devuelve_422_si_la_seleccion_es_invalida(cliente):
     assert respuesta.json() == {
         "detail": "La selección no puede tener jugadores repetidos"
     }
+
+
+# ---------------------------------------------------------------------------
+# Tests de listado de ligas
+# ---------------------------------------------------------------------------
+
 def test_get_ligas_devuelve_lista_vacia_si_no_hay_ligas(cliente):
     respuesta = cliente.get("/ligas", headers=headers_con_token())
 
     assert respuesta.status_code == 200
     assert respuesta.json() == []
+
 
 def test_get_ligas_devuelve_ligas_existentes(cliente):
     club_id, ids_jugadores, comportamiento_id = preparar_club_con_seleccion()
@@ -570,63 +653,106 @@ def test_get_ligas_devuelve_ligas_existentes(cliente):
     assert ligas[0]["contrasena"] is None
     assert ligas[0]["creador_id"] == club_id
     assert ligas[0]["estado"] == "ABIERTA"
-    
-def test_crear_liga_emite_evento_nueva_liga(cliente):
-    club_id, ids_jugadores, comportamiento_id = preparar_club_con_seleccion()
 
-    datos = datos_liga(club_id, ids_jugadores, comportamiento_id)
 
-    with patch(
-        "Src.ws.websocket_manager.websocket_manager.broadcast",
-        new_callable=AsyncMock,
-    ) as broadcast_mock:
+# ---------------------------------------------------------------------------
+# Tests de abandonar liga
+# ---------------------------------------------------------------------------
 
-        respuesta = cliente.post(
-            "/Ligas",
-            json=datos,
-            headers=headers_con_token(1),
-        )
+def test_abandonar_liga_devuelve_200_y_elimina_la_relacion(cliente):
+    liga_id, _, club_id = preparar_liga_para_abandono(cliente)
 
-    assert respuesta.status_code == 201
+    respuesta = cliente.delete(
+        f"/ligas/{liga_id}/{club_id}",
+        headers=headers_con_token(2),
+    )
 
-    liga_id = respuesta.json()["liga_id"]
-
-    mensaje_esperado = {
-        "evento": "nueva_liga",
-        "liga_id": liga_id,
-        "nombre_liga": "Liga Apertura",
-        "min_clubes": 3,
-        "max_clubes": 8,
-        "es_privada": False,
+    assert respuesta.status_code == 200
+    assert respuesta.json() == {
+        "message": "Abandonaste la liga exitosamente"
     }
 
-    broadcast_mock.assert_awaited_once_with(mensaje_esperado)
+    db = SessionLocal()
+    try:
+        relacion = db.query(ClubesEnLiga).filter(
+            ClubesEnLiga.liga_id == liga_id,
+            ClubesEnLiga.club_id == club_id,
+        ).first()
 
-def test_crear_liga_no_emite_evento_si_el_nombre_ya_existe(cliente):
-    club_id, ids_jugadores, comportamiento_id = preparar_club_con_seleccion()
+        assert relacion is None
+    finally:
+        db.close()
 
-    datos = datos_liga(club_id, ids_jugadores, comportamiento_id)
 
-    # Crear la primera liga.
-    primera_respuesta = cliente.post(
-        "/Ligas",
-        json=datos,
+def test_abandonar_liga_devuelve_404_si_no_existe(cliente):
+    _, _, club_id = preparar_liga_para_abandono(cliente)
+
+    respuesta = cliente.delete(
+        f"/ligas/999999/{club_id}",
+        headers=headers_con_token(2),
+    )
+
+    assert respuesta.status_code == 404
+    assert respuesta.json() == {
+        "detail": "Liga no encontrada"
+    }
+
+
+def test_abandonar_liga_devuelve_409_si_es_el_creador(cliente):
+    liga_id, club_creador_id, _ = preparar_liga_para_abandono(cliente)
+
+    respuesta = cliente.delete(
+        f"/ligas/{liga_id}/{club_creador_id}",
         headers=headers_con_token(1),
     )
 
-    assert primera_respuesta.status_code == 201
+    assert respuesta.status_code == 409
+    assert respuesta.json() == {
+        "detail": "El creador de la liga no puede abandonarla"
+    }
 
-    # Intentar crear otra liga con el mismo nombre.
-    with patch(
-        "Src.ws.websocket_manager.websocket_manager.broadcast",
-        new_callable=AsyncMock,
-    ) as broadcast_mock:
 
-        segunda_respuesta = cliente.post(
-            "/Ligas",
-            json=datos,
-            headers=headers_con_token(1),
-        )
+def test_abandonar_liga_devuelve_409_si_no_se_puede_abandonar(cliente):
+    liga_id, _, club_id = preparar_liga_para_abandono(cliente)
 
-    assert segunda_respuesta.status_code == 409
-    broadcast_mock.assert_not_awaited()
+    db = SessionLocal()
+    try:
+        liga = db.get(Liga, liga_id)
+        liga.estado = "EN_JUEGO"
+        db.commit()
+    finally:
+        db.close()
+
+    respuesta = cliente.delete(
+        f"/ligas/{liga_id}/{club_id}",
+        headers=headers_con_token(2),
+    )
+
+    assert respuesta.status_code == 409
+    assert "estado" in respuesta.json()["detail"]
+
+
+def test_abandonar_liga_reabre_una_liga_llena_si_queda_lugar(cliente):
+    liga_id, _, club_id = preparar_liga_para_abandono(cliente)
+
+    db = SessionLocal()
+    try:
+        liga = db.get(Liga, liga_id)
+        liga.estado = "LLENA"
+        db.commit()
+    finally:
+        db.close()
+
+    respuesta = cliente.delete(
+        f"/ligas/{liga_id}/{club_id}",
+        headers=headers_con_token(2),
+    )
+
+    assert respuesta.status_code == 200
+
+    db = SessionLocal()
+    try:
+        liga = db.get(Liga, liga_id)
+        assert liga.estado == "ABIERTA"
+    finally:
+        db.close()
