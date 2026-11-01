@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
+from fastapi.responses import JSONResponse
 
 from ..config.bd import get_db
 from ..config.security import obtener_id_usuario_actual
@@ -11,6 +12,10 @@ from ..services.comportamiento_service import (
     ComportamientoInvalidoError,
     ComportamientoDuplicadoError,
     crear_comportamiento,
+    eliminar_comportamiento,
+    ComportamientoNoExisteError,
+    ComportamientoNoEliminableError,
+    UsuarioEnPartidoError,
 )
 
 router = APIRouter()
@@ -30,4 +35,36 @@ async def crear_comportamiento_endpoint(datos: CrearComportamientoRequest, id_us
         "id_usuario": comportamiento.id_usuario,
         "nombre_comportamiento": comportamiento.nombre,
         "codigo_python": comportamiento.codigo,
+    }
+
+@router.delete("/usuario/comportamientos/{comportamiento_id}")
+async def eliminar_comportamiento_endpoint(
+    comportamiento_id: int,
+    id_usuario: int = Depends(obtener_id_usuario_actual),
+    db: Session = Depends(get_db),
+):
+
+    try:
+        eliminar_comportamiento(comportamiento_id, id_usuario, db)
+
+    except ComportamientoNoExisteError as error:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content={"error": str(error)},
+        )
+
+    except ComportamientoNoEliminableError as error:
+        return JSONResponse(
+            status_code=status.HTTP_403_FORBIDDEN,
+            content={"error": str(error)},
+        )
+
+    except UsuarioEnPartidoError as error:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content={"error": str(error)},
+        )
+
+    return {
+        "mensaje": "Comportamiento eliminado exitosamente"
     }
