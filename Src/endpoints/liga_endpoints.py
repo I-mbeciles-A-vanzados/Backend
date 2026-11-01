@@ -1,11 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
-from Src.models.ligas import Liga
-
 from ..config.bd import get_db
 from ..config.security import obtener_id_usuario_actual
 from ..schemas.liga_schemas import CrearLigaRequest, UnirseLigaRequest, LigaResponse
+from Src.schemas.liga_schemas import ClubesLigaResponse
 from ..services.liga_services import (
     ClubYaInscriptoError,
     DatosLigaInvalidosError,
@@ -20,6 +19,7 @@ from ..services.liga_services import (
     unirse_liga,
     obtener_todas_las_ligas,
     abandonar_liga,
+    obtener_clubes_de_liga,
     LigaNoEncontradaError,
     ClubNoEncontradoError,
     ClubNoPerteneceALigaError,
@@ -118,3 +118,18 @@ async def abandonar_liga_endpoint(liga_id: int, club_id: int, usuario_id: int = 
         raise HTTPException(status_code=400, detail=str(error))
 
     return {'message': 'Abandonaste la liga exitosamente'}
+
+@router.get("/ligas/{liga_id}/clubes", response_model=ClubesLigaResponse, status_code=200)
+def obtener_clubes_de_liga_endpoint(
+    liga_id: int,
+    db: Session = Depends(get_db),
+    usuario_id: int = Depends(obtener_id_usuario_actual),
+):
+    try:
+        return obtener_clubes_de_liga(liga_id, db)
+
+    except LigaNoExisteError as error:
+        raise HTTPException(
+            status_code=404,
+            detail=str(error),
+        )
