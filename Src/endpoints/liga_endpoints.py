@@ -1,8 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
-from Src.models.ligas import Liga
-
 from ..config.bd import get_db
 from ..config.security import obtener_id_usuario_actual
 from ..schemas.liga_schemas import (
@@ -14,7 +12,6 @@ from ..schemas.liga_schemas import (
     GenerarFixtureResponse
 )
 from ..services.liga_services import (
-    ClubYaInscriptoError,
     DatosLigaInvalidosError,
     AccesoLigaDenegadoError,
     ContrasenaLigaIncorrectaError,
