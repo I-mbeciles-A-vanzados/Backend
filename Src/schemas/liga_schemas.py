@@ -36,3 +36,11 @@ class LigaResponse(BaseModel):
     contrasena: str | None = None
     creador_id: int
     estado: str
+
+class ClubEnLigaResponse(BaseModel):
+    nuevo_club_id: int
+    nuevo_club_nombre: str
+    avatar: str
+
+class ClubesLigaResponse(BaseModel):
+    clubes_liga: list[ClubEnLigaResponse]
