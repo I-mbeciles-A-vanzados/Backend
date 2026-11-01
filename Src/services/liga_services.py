@@ -363,8 +363,8 @@ def obtener_clubes_de_liga(liga_id: int, db: Session) -> dict:
     return {
         "clubes_liga": [
             {
-                "nuevo_club_id": club.id,
-                "nuevo_club_nombre": club.nombre_club,
+                "id": club.id,
+                "nombre": club.nombre_club,
                 "avatar": club.avatar,
             }
             for club in clubes
