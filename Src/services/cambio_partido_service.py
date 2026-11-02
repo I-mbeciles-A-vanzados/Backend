@@ -1,13 +1,12 @@
-from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from ..models.club import Club
 from ..models.partido import (
-    ControlCambiosPartido,
     Partido,
     SeleccionPartido,
 )
 from ..schemas.partido_schemas import SolicitarCambioRequest
+from ..partido.direccion.director_del_partido import partidos_activos
 
 
 ERROR_JUGADOR_NO_EXISTE = "El jugador en partido no existe"
@@ -23,34 +22,6 @@ class JugadorEnPartidoNoExisteError(Exception):
 
 class PartidoNoExisteError(Exception):
     pass
-
-# para evitar condiciones de carrera entre el que solicita el cambio y el que aplica el entretiempo
-def _bloquear_control(
-    db: Session,
-    partido_id: int,
-) -> ControlCambiosPartido:
-
-    resultado = db.execute(
-        update(ControlCambiosPartido)
-        .where(ControlCambiosPartido.partido_id == partido_id)
-        .values(
-            ultimo_entretiempo=(
-                ControlCambiosPartido.ultimo_entretiempo
-            )
-        )
-    )
-
-    if resultado.rowcount != 1:
-        raise CambioInvalidoError(
-            "El partido no está preparado para recibir cambios"
-        )
-
-    return (
-        db.query(ControlCambiosPartido)
-        .filter_by(partido_id=partido_id)
-        .populate_existing()
-        .one()
-    )
 
 
 def _obtener_seleccion(
@@ -88,10 +59,6 @@ def solicitar_cambio(
         if partido is None:
             raise PartidoNoExisteError("El partido no existe")
 
-        control = _bloquear_control(db, partido_id)
-
-        db.refresh(partido)
-
         titular = _obtener_seleccion(
             db, partido_id, datos.titular
         )
@@ -102,11 +69,6 @@ def solicitar_cambio(
         if partido.estado != "INICIADO":
             raise CambioInvalidoError(
                 "El partido no está en juego"
-            )
-
-        if control.ultimo_entretiempo >= 3:
-            raise CambioInvalidoError(
-                "No quedan entretiempos para aplicar el cambio"
             )
 
         if titular.id == suplente.id:
@@ -144,14 +106,18 @@ def solicitar_cambio(
                 "El jugador indicado no es suplente"
             )
 
-        pendientes = dict(control.pendientes)
-        pendientes[str(titular.club_id)] = {
-            "titular": titular.id,
-            "suplente": suplente.id,
-        }
-        control.pendientes = pendientes
+        director = partidos_activos.get(partido_id)
+        if director is None:
+            raise CambioInvalidoError("El partido no está activo")
 
-        db.commit()
+        try:
+            director.solicitar_cambio_jugadores(
+                titular.club_id,
+                titular.jugador_id,
+                suplente.jugador_id,
+            )
+        except ValueError as error:
+            raise CambioInvalidoError(str(error)) from error
 
         return {
             "estado": "PENDIENTE",
@@ -164,73 +130,20 @@ def solicitar_cambio(
         raise
 
 
-def aplicar_cambios_entretiempo(
+def guardar_cambios_aplicados(
     db: Session,
     partido_id: int,
-    numero_entretiempo: int,
-) -> list[dict] | None:
-    
+    cambios: list[dict],
+) -> None:
     try:
-        control = _bloquear_control(db, partido_id)
-
-        if numero_entretiempo <= control.ultimo_entretiempo:
-            db.commit()
-            return None
-
-        if (
-            numero_entretiempo != control.ultimo_entretiempo + 1
-            or numero_entretiempo > 3
-        ):
-            raise CambioInvalidoError(
-                "Número de entretiempo inválido"
-            )
-
-        cambios = []
-
-        for club_id, pendiente in sorted(
-            control.pendientes.items()
-        ):
-            titular = _obtener_seleccion(
-                db, partido_id, pendiente["titular"]
-            )
-            suplente = _obtener_seleccion(
-                db, partido_id, pendiente["suplente"]
-            )
-
-            if (
-                titular.club_id != int(club_id)
-                or suplente.club_id != int(club_id)
-                or not titular.es_titular
-                or suplente.es_titular
-                or titular.id_comportamiento is None
-            ):
-                raise CambioInvalidoError(
-                    "El cambio pendiente dejó de ser válido"
-                )
-
-            comportamiento = titular.id_comportamiento
-
-            cambios.append({
-                "sale": titular.id,
-                "entra": suplente.id,
-                "jugador_sale": titular.jugador_id,
-                "jugador_entra": suplente.jugador_id,
-                "comportamiento": comportamiento,
-            })
-
-            titular.es_titular = False
+        for cambio in cambios:
+            titular = _obtener_seleccion(db, partido_id, cambio["sale"])
+            suplente = _obtener_seleccion(db, partido_id, cambio["entra"])
+            suplente.id_comportamiento = titular.id_comportamiento
             titular.id_comportamiento = None
-
+            titular.es_titular = False
             suplente.es_titular = True
-            suplente.id_comportamiento = comportamiento
-
-        control.pendientes = {}
-        control.ultimo_entretiempo = numero_entretiempo
-
         db.commit()
-
-        return cambios
-
     except Exception:
         db.rollback()
         raise
