@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
+from Src.models.club import Club
 from Src.models.ligas import Liga
 
 from ..config.bd import get_db
@@ -77,6 +78,19 @@ async def unirse_liga_endpoint(liga_id: int,datos: UnirseLigaRequest,usuario_id:
         raise HTTPException(status_code=409, detail=str(error))
     except (DatosLigaInvalidosError, SeleccionInvalidaError) as error:
         raise HTTPException(status_code=422, detail=str(error))
+
+    club = db.get(Club, datos.club_id)
+    if club:
+        await websocket_manager.broadcast_a_liga(
+            liga_id,
+            {
+                "evento": "union",
+                "nuevo_club_id": club.id,
+                "nuevo_club_nombre": club.nombre_club,
+                "avatar": club.avatar,
+            },
+        )
+
 
     return Response(status_code=200)
 
