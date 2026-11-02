@@ -17,6 +17,10 @@ from Src.services.partido_service import (
     AmistosoNoExisteError,
     rechazar_partido,
 )
+from Src.models.partido import (
+    Partido,
+    SeleccionPartido,
+)
 
 
 @pytest.fixture
