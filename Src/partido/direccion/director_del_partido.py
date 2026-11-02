@@ -24,6 +24,10 @@ from ..engine.motor_de_juego import Gol, MotorDeJuego
 from ..cerebro.percepcion import constantes_de, percepcion_de
 from ..cerebro.cerebro_jugador import CerebroLocal
 from ..modelos.estado_partido import EstadoPartido
+from ..partidos_activos import (
+    eliminar as eliminar_partido_activo,
+    registrar as registrar_partido_activo,
+)
 
 from ...ws.websocket_partido_mensajes import (
     crear_mensaje_gol,
@@ -134,65 +138,72 @@ class DirectorDelPartido:
             raise ValueError("el partido ya empezó")
 
         self._iniciado = True
-
-        # 1. Notificar el inicio del partido.
-        mensaje_inicio = crear_mensaje_inicio_partido(
-            self._estado
+        registrar_partido_activo(
+            self._estado.partido_id,
+            self._estado,
         )
 
-        await asyncio.wait_for(
-            websocket_manager.broadcast_a_partido(
-                self._estado.partido_id,
-                mensaje_inicio,
-            ),
-            timeout=TIMEOUT_INICIO_PARTIDO_SEGUNDOS,
-        )
-
-        # 2. Repartir los ticks entre los cuatro tiempos.
-        # Los ticks sobrantes se distribuyen entre los primeros
-        # tiempos para no perder ni duplicar ninguno.
-        ticks_base = (
-            self._total_ticks_partido // CANTIDAD_TIEMPOS
-        )
-        ticks_sobrantes = (
-            self._total_ticks_partido % CANTIDAD_TIEMPOS
-        )
-
-        ticks_por_tiempo = [
-            ticks_base + (
-                1 if indice < ticks_sobrantes else 0
+        try:
+            # 1. Notificar el inicio del partido.
+            mensaje_inicio = crear_mensaje_inicio_partido(
+                self._estado
             )
-            for indice in range(CANTIDAD_TIEMPOS)
-        ]
 
-        # 3. Ejecutar los cuatro tiempos y sus entretiempos.
-        for indice_tiempo, cantidad_ticks in enumerate(
-            ticks_por_tiempo
-        ):
-            for indice_tick in range(cantidad_ticks):
-                await self.ejecutar_tick()
+            await asyncio.wait_for(
+                websocket_manager.broadcast_a_partido(
+                    self._estado.partido_id,
+                    mensaje_inicio,
+                ),
+                timeout=TIMEOUT_INICIO_PARTIDO_SEGUNDOS,
+            )
 
-                # No esperar después del último tick de cada tiempo.
-                if indice_tick < cantidad_ticks - 1:
-                    await asyncio.sleep(
-                        DURACION_TICK_SEGUNDOS
+            # 2. Repartir los ticks entre los cuatro tiempos.
+            # Los ticks sobrantes se distribuyen entre los primeros
+            # tiempos para no perder ni duplicar ninguno.
+            ticks_base = (
+                self._total_ticks_partido // CANTIDAD_TIEMPOS
+            )
+            ticks_sobrantes = (
+                self._total_ticks_partido % CANTIDAD_TIEMPOS
+            )
+
+            ticks_por_tiempo = [
+                ticks_base + (
+                    1 if indice < ticks_sobrantes else 0
+                )
+                for indice in range(CANTIDAD_TIEMPOS)
+            ]
+
+            # 3. Ejecutar los cuatro tiempos y sus entretiempos.
+            for indice_tiempo, cantidad_ticks in enumerate(
+                ticks_por_tiempo
+            ):
+                for indice_tick in range(cantidad_ticks):
+                    await self.ejecutar_tick()
+
+                    # No esperar después del último tick de cada tiempo.
+                    if indice_tick < cantidad_ticks - 1:
+                        await asyncio.sleep(
+                            DURACION_TICK_SEGUNDOS
+                        )
+
+                # Después de los tiempos 1, 2 y 3 hay un entretiempo.
+                if indice_tiempo < CANTIDAD_TIEMPOS - 1:
+                    await self.entretiempo(
+                        numero_entretiempo=indice_tiempo + 1
                     )
 
-            # Después de los tiempos 1, 2 y 3 hay un entretiempo.
-            if indice_tiempo < CANTIDAD_TIEMPOS - 1:
-                await self.entretiempo(
-                    numero_entretiempo=indice_tiempo + 1
-                )
+            # 4. Notificar la finalización del partido.
+            mensaje_finalizacion = (
+                crear_mensaje_partido_finalizado(self._estado)
+            )
 
-        # 4. Notificar la finalización del partido.
-        mensaje_finalizacion = (
-            crear_mensaje_partido_finalizado(self._estado)
-        )
-
-        await websocket_manager.broadcast_a_partido(
-            self._estado.partido_id,
-            mensaje_finalizacion,
-        )
+            await websocket_manager.broadcast_a_partido(
+                self._estado.partido_id,
+                mensaje_finalizacion,
+            )
+        finally:
+            eliminar_partido_activo(self._estado.partido_id)
 
     def solicitar_cambio_jugadores(
         self,
