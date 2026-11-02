@@ -34,9 +34,11 @@ from ...ws.websocket_partido_mensajes import (
     crear_mensaje_tick,
 )
 from ...ws.websocket_manager import websocket_manager
-from ..partidos_activos import partidos_activos
 
 logger = logging.getLogger(__name__)
+
+# Directores de partidos en ejecución en este proceso.
+partidos_activos = {}
 
 
 TIMEOUT_INICIO_PARTIDO_SEGUNDOS = 5
