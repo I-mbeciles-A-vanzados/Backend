@@ -22,7 +22,6 @@ from ..services.cambio_partido_service import (
     JugadorEnPartidoNoExisteError,
     PartidoNoExisteError,
     solicitar_cambio,
-    SolicitarCambioRequest,
 )
 from ..ws.websocket_manager import websocket_manager
 
@@ -130,7 +129,7 @@ async def rechazar_partido_amistoso(partido_id: int, usuario_id: int = Depends(o
         "mensaje": "Invitación rechazada correctamente",
     }
 
-@router.put("partidos/{partido_id}/cambio", status_code=status.HTTP_202_ACCEPTED)
+@router.put("/partidos/{partido_id}/cambio", status_code=status.HTTP_202_ACCEPTED)
 async def solicitar_cambio_en_partido(
     partido_id: int,
     request: Request,
