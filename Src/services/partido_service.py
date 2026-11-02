@@ -1,6 +1,7 @@
 from sqlalchemy import update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
+from ..config.bd import SessionLocal
 
 from ..models.club import Club
 from ..models.comportamiento import Comportamiento
@@ -9,11 +10,6 @@ from ..models.partido import Partido, SeleccionPartido
 from ..schemas.partido_schemas import (
     CrearAmistosoRequest,
     UnirseAmistosoRequest,
-)
-from ..models.partido import (
-    ControlCambiosPartido,
-    Partido,
-    SeleccionPartido,
 )
 from ..partido.cerebro.cerebro_jugador import CerebroLocal
 from ..partido.direccion.director_del_partido import DirectorDelPartido
@@ -25,6 +21,8 @@ from ..partido.modelos.jugador_en_partido import (
     JugadorEnPartido,
     Pacss,
 )
+from .cambio_partido_service import guardar_cambios_aplicados
+from ..partido.direccion.director_del_partido import partidos_activos
 
 
 class RequisitosAmistosoNoCumplidosError(Exception):
@@ -303,14 +301,9 @@ def unirse_amistoso(
                     es_titular=(
                         jugador in datos.titulares
                     ),
-                    id_comportamiento=jugador.id_comportamiento,
-                )
-            )
-            db.add(
-                ControlCambiosPartido(
-                    partido_id=partido_id,
-                    ultimo_entretiempo=0,
-                    pendientes={},
+                    id_comportamiento=(
+                        jugador.id_comportamiento
+                    ),
                 )
             )
 
@@ -542,7 +535,13 @@ def _crear_director(
         for jugador in equipo.jugadores
     }
 
-    return DirectorDelPartido(
+    partido_id = partido.id
+
+    def guardar_cambios(cambios):
+        with SessionLocal() as sesion:
+            guardar_cambios_aplicados(sesion, partido_id, cambios)
+
+    director = DirectorDelPartido(
         estado=estado,
         cerebro=CerebroLocal(),
         motor=MotorDeJuego(),
@@ -550,4 +549,11 @@ def _crear_director(
         posicion_pelota_saque=Cancha.mediocampo,
         posiciones_jugadores_saque=posiciones_saque,
         comportamientos_asignados=asignaciones,
+        selecciones_por_jugador={
+            seleccion.jugador_id: seleccion.id
+            for seleccion in selecciones
+        },
+        guardar_cambios=guardar_cambios,
     )
+    partidos_activos[partido_id] = director
+    return director
