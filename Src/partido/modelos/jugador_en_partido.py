@@ -98,30 +98,30 @@ class JugadorEnPartido:
         )
 
 
-def reemplazar_por(
-    self,
-    suplente: "JugadorEnPartido",
-    id_comportamiento: int,
-) -> None:
-    
-    if self is suplente:
-        raise ValueError("Los jugadores deben ser distintos")
+    def reemplazar_por(
+        self,
+        suplente: "JugadorEnPartido",
+        id_comportamiento: int,
+    ) -> None:
 
-    if not self.es_titular or suplente.es_titular:
-        raise ValueError("Roles inválidos para la sustitución")
+        if self is suplente:
+            raise ValueError("Los jugadores deben ser distintos")
 
-    if id_comportamiento is None:
-        raise ValueError("El nuevo titular necesita comportamiento")
+        if not self.es_titular or suplente.es_titular:
+            raise ValueError("Roles inválidos para la sustitución")
 
-    posicion = self.posicion_tick
+        if id_comportamiento is None:
+            raise ValueError("El nuevo titular necesita comportamiento")
 
-    self._es_titular = False
-    self._id_comportamiento = None
-    self._esperando_cambio = False
+        posicion = self.posicion_tick
 
-    suplente._es_titular = True
-    suplente._id_comportamiento = id_comportamiento
-    suplente._esperando_cambio = False
+        self._es_titular = False
+        self._id_comportamiento = None
+        self._esperando_cambio = False
 
-    suplente.mover_a(posicion)
-    self.mover_a((0, 0))
+        suplente._es_titular = True
+        suplente._id_comportamiento = id_comportamiento
+        suplente._esperando_cambio = False
+
+        suplente.mover_a(posicion)
+        self.mover_a((0, 0))
