@@ -1,4 +1,3 @@
-from sqlalchemy import JSON
 from datetime import datetime, timezone
 from sqlalchemy import Boolean, Column, ForeignKey, Integer, String
 from sqlalchemy.orm import relationship
@@ -30,11 +29,3 @@ class SeleccionPartido(Base):
         ForeignKey("comportamientos.id"),
         nullable=True,
     )
-
-
-class ControlCambiosPartido(Base):
-    __tablename__ = "control_cambios_partido"
-
-    partido_id = Column(Integer, ForeignKey("partidos.id"), primary_key=True)
-    ultimo_entretiempo = Column(Integer, nullable=False, default=0)
-    pendientes = Column(JSON, nullable=False, default=dict)
