@@ -12,7 +12,6 @@ from Src.services.usuario_services import (
 
 from Src.schemas.usuario_schemas import RegistroUsuario, LoginUsuario
 
-
 @pytest.fixture
 def usuario_registro():
     return RegistroUsuario(
