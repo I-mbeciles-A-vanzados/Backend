@@ -1,21 +1,26 @@
-from Src.partido.modelos.estado_partido import EstadoPartido
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from Src.partido.direccion.director_del_partido import DirectorDelPartido
 
 
-partidos_activos: dict[int, EstadoPartido] = {}
+partidos_activos: dict[int, "DirectorDelPartido"] = {}
 
 
-def registrar(partido_id: int, estado: EstadoPartido) -> None:
-    """Registra el estado de un partido que está en ejecución."""
-    partidos_activos[partido_id] = estado
+def registrar(partido_id: int, director: "DirectorDelPartido") -> None:
+    """Registra el director de un partido que está en ejecución."""
+    partidos_activos[partido_id] = director
 
 
-def obtener(partido_id: int) -> EstadoPartido | None:
-    """Devuelve el EstadoPartido activo de un partido, o None si no está en ejecución."""
+def obtener(partido_id: int) -> "DirectorDelPartido | None":
+    """Devuelve el DirectorDelPartido activo de un partido, o None si no está en ejecución."""
     return partidos_activos.get(partido_id)
 
 
 def eliminar(partido_id: int) -> None:
-    """Elimina el estado de un partido del registro de activos."""
+    """Elimina el director de un partido del registro de activos."""
     partidos_activos.pop(partido_id, None)
 
 
