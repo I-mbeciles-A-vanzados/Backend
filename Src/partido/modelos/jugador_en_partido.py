@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from typing import Optional
 
+from ..cerebro.comportamiento.cargador import ComportamientoCargado
 from .cancha import Posicion, validar_posicion
 
 
@@ -26,15 +27,24 @@ class JugadorEnPartido:
         posicion_inicial,
         es_titular: bool,
         id_comportamiento: Optional[int] = None,
+        comportamiento_cargado: Optional[ComportamientoCargado] = None,
         dorsal: Optional[int] = None,
         nombre_jugador: Optional[str] = None,
         seleccion_partido_id: int | None = None,
     ):
 
-        if es_titular and id_comportamiento is None:
-            raise ValueError(f"el titular {id_jugador} necesita un comportamiento asignado")
-        if not es_titular and id_comportamiento is not None:
-            raise ValueError(f"el suplente {id_jugador} no puede tener comportamiento asignado")
+        if es_titular and (
+            id_comportamiento is None or comportamiento_cargado is None
+        ):
+            raise ValueError(
+                f"el titular {id_jugador} necesita un comportamiento asignado"
+            )
+        if not es_titular and (
+            id_comportamiento is not None or comportamiento_cargado is not None
+        ):
+            raise ValueError(
+                f"el suplente {id_jugador} no puede tener comportamiento asignado"
+            )
 
         self._id_jugador = id_jugador
         self._dorsal = dorsal
@@ -43,6 +53,7 @@ class JugadorEnPartido:
         self._posicion_tick = validar_posicion(posicion_inicial)
         self._es_titular = es_titular
         self._id_comportamiento = id_comportamiento
+        self._comportamiento_cargado = comportamiento_cargado
         self._esperando_cambio = False
         self._tick_disponible_para_patear = 0
         self._seleccion_partido_id = seleccion_partido_id
@@ -72,9 +83,17 @@ class JugadorEnPartido:
     def es_titular(self) -> bool:
         return self._es_titular
 
+    @es_titular.setter
+    def es_titular(self, valor: bool) -> None:
+        self._es_titular = valor
+
     @property
     def id_comportamiento(self) -> Optional[int]:
         return self._id_comportamiento
+
+    @property
+    def comportamiento_cargado(self) -> Optional[ComportamientoCargado]:
+        return self._comportamiento_cargado
 
     @property
     def esperando_cambio(self) -> bool:
@@ -83,6 +102,14 @@ class JugadorEnPartido:
     @property
     def seleccion_partido_id(self) -> int | None:
         return self._seleccion_partido_id
+
+    def cambiar_comportamiento(
+        self,
+        id_comportamiento: Optional[int],
+        comportamiento_cargado: Optional[ComportamientoCargado],
+    ) -> None:
+        self._id_comportamiento = id_comportamiento
+        self._comportamiento_cargado = comportamiento_cargado
 
     def puede_patear_en_tick(self, tick: int) -> bool:
         return tick >= self._tick_disponible_para_patear

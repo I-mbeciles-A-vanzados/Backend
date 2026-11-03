@@ -756,3 +756,43 @@ def test_abandonar_liga_reabre_una_liga_llena_si_queda_lugar(cliente):
         assert liga.estado == "ABIERTA"
     finally:
         db.close()
+
+
+def test_unirse_liga_emite_evento_websocket(cliente):
+    club_creador, ids_creador, comportamiento_id = (
+        preparar_club_con_seleccion(1)
+    )
+    club_invitado, ids_invitados, _ = preparar_club_con_seleccion(2)
+
+    liga_id = crear_liga(
+        cliente,
+        club_creador,
+        ids_creador,
+        comportamiento_id,
+    )
+
+    with patch(
+        "Src.ws.websocket_manager.websocket_manager.broadcast_a_liga",
+        new_callable=AsyncMock,
+    ) as broadcast_mock:
+        respuesta = cliente.put(
+            f"/Liga/{liga_id}/unirse",
+            json=datos_union(
+                club_invitado,
+                ids_invitados,
+                comportamiento_id,
+            ),
+            headers=headers_con_token(2),
+        )
+
+    assert respuesta.status_code == 200
+
+    broadcast_mock.assert_awaited_once_with(
+        liga_id,
+        {
+            "evento": "union",
+            "nuevo_club_id": club_invitado,
+            "nuevo_club_nombre": "Club 2",
+            "avatar": "club.png",
+        },
+    )

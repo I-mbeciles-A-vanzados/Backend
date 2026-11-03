@@ -12,7 +12,6 @@ from Src.services.usuario_services import (
 
 from Src.schemas.usuario_schemas import RegistroUsuario, LoginUsuario
 
-
 @pytest.fixture
 def usuario_registro():
     return RegistroUsuario(
@@ -108,15 +107,22 @@ def test_login_devuelve_400_si_las_credenciales_son_invalidas(usuario_login):
     assert error.value.detail == "Email o contraseña incorrecta."
 
 
-def test_obtener_mis_comportamientos_devuelve_los_comportamientos_del_usuario():
+def test_obtener_mis_comportamientos_devuelve_propios_y_defaults():
     db = MagicMock()
 
     comportamientos = [
         SimpleNamespace(
             id=1,
+            id_usuario=0,
             nombre="Ir al arco",
             codigo="def comportamiento(): pass",
-        )
+        ),
+        SimpleNamespace(
+            id=10,
+            id_usuario=7,
+            nombre="Mi comportamiento",
+            codigo="def comportamiento(): pass",
+        ),
     ]
 
     with patch(
@@ -133,6 +139,13 @@ def test_obtener_mis_comportamientos_devuelve_los_comportamientos_del_usuario():
                 "comportamiento_id": 1,
                 "nombre": "Ir al arco",
                 "codigo": "def comportamiento(): pass",
-            }
+                "es_default": True,
+            },
+            {
+                "comportamiento_id": 10,
+                "nombre": "Mi comportamiento",
+                "codigo": "def comportamiento(): pass",
+                "es_default": False,
+            },
         ]
     }

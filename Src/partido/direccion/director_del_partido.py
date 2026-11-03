@@ -9,8 +9,7 @@ Colaboradores:
         EstadoPartido. Usa equipos, sumar_gol, reposicionar y avanzar_tick.
     cerebro:
         CerebroLocal.decidir(
-            id_jugador,
-            id_comportamiento,
+            jugador,
             percepcion,
             constantes,
         ) -> Intencion
@@ -72,15 +71,10 @@ class DirectorDelPartido:
         posiciones_jugadores_saque:
             Posiciones de los jugadores después de un gol.
 
-        comportamientos_asignados:
-            Diccionario que relaciona cada titular con su
-            comportamiento asignado.
-
         PRE:
             posiciones_jugadores_saque contiene una posición para
             cada titular.
-            comportamientos_asignados contiene un comportamiento
-            para cada titular.
+            Cada titular en el estado tiene un comportamiento cargado.
 
         POST:
             El director queda preparado para orquestar el partido.
@@ -102,13 +96,16 @@ class DirectorDelPartido:
                 f"{sorted(faltan_posiciones)}"
             )
 
-        faltan_comportamientos = (
-            ids_titulares - set(comportamientos_asignados)
-        )
-        if faltan_comportamientos:
+        titulares_sin_comportamiento = [
+            jugador.id_jugador
+            for equipo in estado.equipos
+            for jugador in equipo.titulares
+            if jugador.comportamiento_cargado is None
+        ]
+        if titulares_sin_comportamiento:
             raise ValueError(
-                "Faltan comportamientos asignados para los jugadores: "
-                f"{sorted(faltan_comportamientos)}"
+                "Faltan comportamientos cargados para los jugadores: "
+                f"{sorted(titulares_sin_comportamiento)}"
             )
 
         self._estado = estado
@@ -126,11 +123,6 @@ class DirectorDelPartido:
         self._ultimo_entretiempo = 0
         self._finalizado = False
         self._error_partido = None
-
-        # Relaciona cada titular activo con su comportamiento.
-        self._comportamientos_asignados = dict(
-            comportamientos_asignados
-        )
 
         # Cada club tiene como máximo una sustitución pendiente.
         # El valor es (id_titular, id_suplente) o None.
@@ -352,13 +344,13 @@ class DirectorDelPartido:
 
         # 1. PERCIBIR Y DECIDIR.
         intenciones = {
-            id_jugador: self._cerebro.decidir(
-                id_jugador,
-                self._comportamientos_asignados[id_jugador],
-                percepcion_de(estado, id_jugador),
-                constantes_de(estado, id_jugador),
+            jugador.id_jugador: self._cerebro.decidir(
+                jugador,
+                percepcion_de(estado, jugador.id_jugador),
+                constantes_de(estado, jugador.id_jugador),
             )
-            for id_jugador in self._ids_titulares_de(estado)
+            for equipo in estado.equipos
+            for jugador in equipo.titulares
         }
 
         # 2. RESOLVER.
@@ -437,6 +429,34 @@ class DirectorDelPartido:
             self._saque_jugadores[sale] = (0, 0)
             self._saque_jugadores[entra] = posicion_saque
 
+            id_titular, id_suplente = cambio
+
+            equipo = next(
+                equipo
+                for equipo in self._estado.equipos
+                if equipo.club_id == id_club
+            )
+
+            jugadores = {
+                jugador.id_jugador: jugador
+                for jugador in equipo.jugadores
+            }
+
+            titular = jugadores[id_titular]
+            suplente = jugadores[id_suplente]
+
+            # Actualizar la titularidad.
+            titular.es_titular = False
+            suplente.es_titular = True
+
+            # Transferir el comportamiento al nuevo titular.
+            suplente.cambiar_comportamiento(
+                titular.id_comportamiento,
+                titular.comportamiento_cargado,
+            )
+            titular.cambiar_comportamiento(None, None)
+
+        # Limpiar las solicitudes sin eliminar las claves de los clubes.
         for id_club in self._cambios_pendientes:
             self._cambios_pendientes[id_club] = None
         return cambios

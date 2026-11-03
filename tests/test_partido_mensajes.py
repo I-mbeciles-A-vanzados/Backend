@@ -1,3 +1,5 @@
+from unittest.mock import Mock
+
 import pytest
 
 from Src.partido.modelos.cancha import Cancha
@@ -24,6 +26,7 @@ def crear_equipo(id_club: int, id_jugador_inicial: int, lado_izquierdo: bool):
             es_titular=indice <= 3,
             id_comportamiento=id_jugador_inicial + indice if indice <= 3 else None,
             seleccion_partido_id=1000 + id_jugador_inicial + indice,
+            comportamiento_cargado=Mock() if indice <= 3 else None,
             dorsal=indice,
             nombre_jugador=f"Jugador {id_jugador_inicial + indice}",
         )

@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from ..models.club import Club
 from ..models.comportamiento import Comportamiento
 from ..models.jugador import Jugador
+from ..models.partido import Partido
 from ..models.ligas import ClubesEnLiga, EstadoLiga, Liga, SeleccionLiga
 from ..schemas.liga_schemas import CrearLigaRequest, UnirseLigaRequest
 
@@ -53,6 +54,12 @@ class LigaNoDisponibleError(Exception):
 
 
 class ClubYaInscriptoError(Exception):
+    pass
+
+class FixtureYaGeneradoError(Exception):
+    pass
+
+class FixtureNoValidoError(Exception):
     pass
 
 
@@ -286,6 +293,157 @@ def obtener_todas_las_ligas(db: Session) -> list[Liga]:
     ligas = db.query(Liga).all()
     return ligas
 
+def _generar_enfrentamientos(ids_clubes: list[int]) -> list[list[tuple[int, int]]]:
+    clubes = ids_clubes.copy()
+
+    # Si la cantidad de clubes es impar, agregamos un descanso.
+    if len(clubes) % 2 != 0:
+        clubes.append(None)
+
+    cantidad_clubes = len(clubes)
+    total_fechas = cantidad_clubes - 1
+
+    fixture = []
+
+    for _ in range(total_fechas):
+        enfrentamientos = []
+
+        # Cada club de la primera mitad juega contra uno de la segunda.
+        for i in range(cantidad_clubes // 2):
+            club_local = clubes[i]
+            club_visitante = clubes[cantidad_clubes - 1 - i]
+
+            # Si alguno es None, ese club tiene fecha libre.
+            if club_local is not None and club_visitante is not None:
+                enfrentamientos.append((club_local, club_visitante))
+
+        fixture.append(enfrentamientos)
+
+        # Rotamos los clubes, manteniendo fijo el primero.
+        clubes = [
+            clubes[0],
+            clubes[-1],
+            *clubes[1:-1]
+        ]
+
+    return fixture
+
+def generar_fixture(liga_id: int, db: Session) -> dict:
+
+    liga = db.get(Liga, liga_id)
+
+    if liga is None:
+        raise LigaNoExisteError("La liga no existe")
+
+    if liga.estado != EstadoLiga.INICIADA.value:
+        raise LigaIniciadaError(
+            "Solo se puede generar el fixture de una liga iniciada"
+        )
+
+    # Evitar generar el fixture más de una vez.
+    fixture_existente = (
+        db.query(Partido)
+        .filter(Partido.liga_id == liga_id)
+        .first()
+    )
+
+    if fixture_existente is not None:
+        raise FixtureYaGeneradoError(
+            "El fixture de esta liga ya fue generado"
+        )
+
+    # Obtener todos los clubes inscriptos.
+    clubes = (
+        db.query(ClubesEnLiga.club_id)
+        .filter(ClubesEnLiga.liga_id == liga_id)
+        .order_by(ClubesEnLiga.club_id)
+        .all()
+    )
+
+    ids_clubes = [club.club_id for club in clubes]
+
+    if len(ids_clubes) < 2:
+        raise FixtureNoValidoError(
+            "Se necesitan al menos dos clubes para generar el fixture"
+        )
+
+    # Generar los enfrentamientos.
+    fixture = _generar_enfrentamientos(ids_clubes)
+
+    partidos = []
+
+    try:
+        for numero_fecha, enfrentamientos in enumerate(fixture, start=1):
+
+            for club_creador_id, club_invitado_id in enfrentamientos:
+
+                partido = Partido(
+                    tipo="LIGA",
+                    estado="PENDIENTE",
+                    club_creador_id=club_creador_id,
+                    club_invitado_id=club_invitado_id,
+                    liga_id=liga_id,
+                    numero_fecha=numero_fecha,
+                )
+
+                partidos.append(partido)
+
+        db.add_all(partidos)
+        db.commit()
+
+    except SQLAlchemyError as error:
+        db.rollback()
+        raise DatosLigaInvalidosError(
+            "No se pudo guardar el fixture de la liga"
+        ) from error
+
+    return {
+        "liga_id": liga_id,
+        "total_partidos": len(partidos),
+        "total_fechas": len(fixture),
+    }
+
+def obtener_fixture(liga_id: int, db: Session) -> dict:
+    liga = db.get(Liga, liga_id)
+
+    if liga is None:
+        raise LigaNoExisteError("La liga no existe")
+
+    partidos = (
+        db.query(Partido)
+        .filter(Partido.liga_id == liga_id)
+        .order_by(
+            Partido.numero_fecha.asc(),
+            Partido.id.asc(),
+        )
+        .all()
+    )
+
+    fechas = {}
+
+    for partido in partidos:
+        numero_fecha = partido.numero_fecha
+
+        if numero_fecha not in fechas:
+            fechas[numero_fecha] = []
+
+        fechas[numero_fecha].append({
+            "partido_id": partido.id,
+            "club_creador_id": partido.club_creador_id,
+            "club_invitado_id": partido.club_invitado_id,
+            "estado": partido.estado,
+        })
+
+    return {
+        "liga_id": liga_id,
+        "fechas": [
+            {
+                "numero_fecha": numero_fecha,
+                "partidos": partidos_fecha,
+            }
+            for numero_fecha, partidos_fecha in fechas.items()
+        ],
+    }
 
 def abandonar_liga(liga_id: int, club_id: int, usuario_id: int, db: Session):
     liga = db.get(Liga, liga_id)

@@ -17,14 +17,13 @@ class CerebroQuieto:
 
     def decidir(
         self,
-        id_jugador,
-        id_comportamiento,
+        jugador,
         _percepcion,
         _constantes,
     ):
-        self.jugadores_decididos.append(id_jugador)
+        self.jugadores_decididos.append(jugador.id_jugador)
         self.comportamientos_recibidos.append(
-            (id_jugador, id_comportamiento)
+            (jugador.id_jugador, jugador.id_comportamiento)
         )
         return Intencion("quieto")
 
@@ -66,18 +65,10 @@ def crear_director(
     cerebro=None,
     total_ticks_partido=0,
     posiciones_jugadores_saque=None,
-    comportamientos_asignados=None,
 ):
     if posiciones_jugadores_saque is None:
         posiciones_jugadores_saque = {
             jugador.id_jugador: jugador.posicion_tick
-            for equipo in estado_partido.equipos
-            for jugador in equipo.titulares
-        }
-
-    if comportamientos_asignados is None:
-        comportamientos_asignados = {
-            jugador.id_jugador: jugador.id_comportamiento
             for equipo in estado_partido.equipos
             for jugador in equipo.titulares
         }
@@ -89,7 +80,6 @@ def crear_director(
         total_ticks_partido=total_ticks_partido,
         posicion_pelota_saque=estado_partido.posicion_pelota,
         posiciones_jugadores_saque=posiciones_jugadores_saque,
-        comportamientos_asignados=comportamientos_asignados,
     )
 
 
@@ -198,14 +188,11 @@ def test_director_pasa_el_comportamiento_asignado_a_cada_jugador(
         enviar,
     )
 
-    asignaciones = {
-        1: 101,
-        2: 102,
-        3: 103,
-        11: 201,
-        12: 202,
-        13: 203,
-    }
+    esperados = [
+        (jugador.id_jugador, jugador.id_comportamiento)
+        for equipo in estado_partido.equipos
+        for jugador in equipo.titulares
+    ]
 
     cerebro = CerebroQuieto()
 
@@ -213,19 +200,11 @@ def test_director_pasa_el_comportamiento_asignado_a_cada_jugador(
         estado_partido,
         MotorDeEventos(),
         cerebro=cerebro,
-        comportamientos_asignados=asignaciones,
     )
 
     asyncio.run(director.ejecutar_tick())
 
-    assert cerebro.comportamientos_recibidos == [
-        (1, 101),
-        (2, 102),
-        (3, 103),
-        (11, 201),
-        (12, 202),
-        (13, 203),
-    ]
+    assert cerebro.comportamientos_recibidos == esperados
 
 
 def test_jugar_ejecuta_la_cantidad_configurada_de_ticks(
@@ -322,16 +301,11 @@ def test_constructor_rechaza_posiciones_de_saque_incompletas(
         )
 
 
-def test_constructor_rechaza_comportamientos_asignados_incompletos(
+def test_constructor_rechaza_comportamientos_cargados_incompletos(
     estado_partido,
 ):
-    asignaciones = {
-        jugador.id_jugador: jugador.id_comportamiento
-        for equipo in estado_partido.equipos
-        for jugador in equipo.titulares
-    }
-
-    asignaciones.pop(13)
+    jugador_13 = estado_partido.jugador(13)
+    jugador_13.cambiar_comportamiento(None, None)
 
     with pytest.raises(
         ValueError,
@@ -340,8 +314,51 @@ def test_constructor_rechaza_comportamientos_asignados_incompletos(
         crear_director(
             estado_partido,
             MotorDeEventos(),
-            comportamientos_asignados=asignaciones,
         )
+
+
+def test_cambiar_comportamiento_en_runtime_se_refleja_en_el_siguiente_tick(
+    estado_partido,
+    monkeypatch,
+):
+    enviar = AsyncMock()
+    monkeypatch.setattr(
+        websocket_manager,
+        "broadcast_a_partido",
+        enviar,
+    )
+
+    cerebro = CerebroQuieto()
+    motor = MotorDeEventos()
+
+    director = crear_director(
+        estado_partido,
+        motor,
+        cerebro=cerebro,
+    )
+
+    asyncio.run(director.ejecutar_tick())
+
+    assert (1, 1) in cerebro.comportamientos_recibidos
+
+    jugador_1 = estado_partido.jugador(1)
+    jugador_1.cambiar_comportamiento(999, jugador_1.comportamiento_cargado)
+
+    asyncio.run(director.ejecutar_tick())
+
+    comportamientos_del_jugador_1 = [
+        comportamiento
+        for jid, comportamiento in cerebro.comportamientos_recibidos
+        if jid == 1
+    ]
+    assert comportamientos_del_jugador_1 == [1, 999]
+
+    comportamientos_del_jugador_2 = [
+        comportamiento
+        for jid, comportamiento in cerebro.comportamientos_recibidos
+        if jid == 2
+    ]
+    assert comportamientos_del_jugador_2 == [2, 2]
 
 
 def test_jugar_aplica_timeout_al_mensaje_de_inicio(

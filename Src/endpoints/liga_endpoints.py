@@ -1,13 +1,20 @@
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
+from Src.models.club import Club
 from Src.models.ligas import Liga
 
 from ..config.bd import get_db
 from ..config.security import obtener_id_usuario_actual
-from ..schemas.liga_schemas import CrearLigaRequest, UnirseLigaRequest, LigaResponse
+from ..schemas.liga_schemas import (
+    LigaResponse,
+    CrearLigaRequest,
+    UnirseLigaRequest,
+    UnirseLigaRequest,
+    FixtureResponse,
+    GenerarFixtureResponse
+)
 from ..services.liga_services import (
-    ClubYaInscriptoError,
     DatosLigaInvalidosError,
     AccesoLigaDenegadoError,
     ContrasenaLigaIncorrectaError,
@@ -16,6 +23,10 @@ from ..services.liga_services import (
     LigaExistenteError,
     SeleccionInvalidaError,
     LigaNoExisteError,
+    FixtureYaGeneradoError,
+    FixtureNoValidoError,
+    obtener_fixture,
+    generar_fixture,
     crear_liga,
     unirse_liga,
     obtener_todas_las_ligas,
@@ -26,6 +37,7 @@ from ..services.liga_services import (
     CreadorNoPuedeAbandonarError,
     LigaNoAbandobaleError,
 )
+
 from ..ws.websocket_manager import websocket_manager
 
 router = APIRouter()
@@ -78,6 +90,19 @@ async def unirse_liga_endpoint(liga_id: int,datos: UnirseLigaRequest,usuario_id:
     except (DatosLigaInvalidosError, SeleccionInvalidaError) as error:
         raise HTTPException(status_code=422, detail=str(error))
 
+    club = db.get(Club, datos.club_id)
+    if club:
+        await websocket_manager.broadcast_a_liga(
+            liga_id,
+            {
+                "evento": "union",
+                "nuevo_club_id": club.id,
+                "nuevo_club_nombre": club.nombre_club,
+                "avatar": club.avatar,
+            },
+        )
+
+
     return Response(status_code=200)
 
 
@@ -99,6 +124,31 @@ async def obtener_ligas_disponibles(usuario_id: int = Depends(obtener_id_usuario
         for liga in ligas
     ]
 
+@router.post("/ligas/{liga_id}/fixture", response_model=GenerarFixtureResponse, status_code=201)
+def generar_fixture_endpoint(liga_id: int,db: Session = Depends(get_db),
+                             usuario_id: int = Depends(obtener_id_usuario_actual)):
+    try:
+        return generar_fixture(liga_id, db)
+
+    except LigaNoExisteError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+
+    except LigaIniciadaError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    except FixtureYaGeneradoError as error:
+        raise HTTPException(status_code=409, detail=str(error))
+
+    except FixtureNoValidoError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+@router.get("/ligas/{liga_id}/fixture", response_model=FixtureResponse, status_code=200)
+def obtener_fixture_endpoint(liga_id: int, db: Session = Depends(get_db), usuario_id: int = Depends(obtener_id_usuario_actual)):
+    try:
+        return obtener_fixture(liga_id, db)
+
+    except LigaNoExisteError as error:
+        raise HTTPException(status_code=404, detail=str(error))
 
 @router.delete('/ligas/{liga_id}/{club_id}', status_code=200)
 async def abandonar_liga_endpoint(liga_id: int, club_id: int, usuario_id: int = Depends(obtener_id_usuario_actual), db: Session = Depends(get_db)):

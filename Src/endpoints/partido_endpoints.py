@@ -11,6 +11,7 @@ from ..schemas.partido_schemas import AmistosoResponse, CrearAmistosoRequest, Un
 from ..services.partido_service import (
     AccesoAmistosoDenegadoError,
     AmistosoNoDisponibleError,
+    ErrorDeCargaEnPartidoError,
     RequisitosAmistosoNoCumplidosError,
     crear_amistoso,
     AmistosoNoExisteError,
@@ -44,6 +45,11 @@ async def unirse_a_amistoso(partido_id: int, datos: UnirseAmistosoRequest,
     except AmistosoNoDisponibleError as error:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
     except RequisitosAmistosoNoCumplidosError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(error)
+        )
+    except ErrorDeCargaEnPartidoError as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(error)
