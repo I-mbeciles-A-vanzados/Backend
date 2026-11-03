@@ -36,3 +36,22 @@ class LigaResponse(BaseModel):
     contrasena: str | None = None
     creador_id: int
     estado: str
+
+class PartidoFixtureResponse(BaseModel):
+    partido_id: int
+    club_creador_id: int
+    club_invitado_id: int
+    estado: str
+
+class FechaFixtureResponse(BaseModel):
+    numero_fecha: int
+    partidos: list[PartidoFixtureResponse]
+
+class FixtureResponse(BaseModel):
+    liga_id: int
+    fechas: list[FechaFixtureResponse]
+ 
+class GenerarFixtureResponse(BaseModel):
+    liga_id: int
+    total_partidos: int
+    total_fechas: int
