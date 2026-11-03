@@ -326,7 +326,7 @@ class DirectorDelPartido:
         await websocket_manager.broadcast_a_partido(
             self._estado.partido_id,
             {
-                "event": "entretiempo",
+                "evento": "entretiempo",
                 "cambios": [
                     {
                         "sale": cambio["sale"],
