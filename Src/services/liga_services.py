@@ -1,5 +1,6 @@
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
+from sqlalchemy import func, select, update
 
 from ..models.club import Club
 from ..models.comportamiento import Comportamiento
@@ -47,13 +48,30 @@ class ClubNoPerteneceALigaError(Exception):
 class CreadorNoPuedeAbandonarError(Exception):
     pass
 
-
 class LigaNoDisponibleError(Exception):
     pass
 
-
 class ClubYaInscriptoError(Exception):
     pass
+
+class InicioLigaNoAutorizadoError(Exception):
+    pass
+
+class EstadoLigaNoPermiteInicioError(Exception):
+    pass
+
+class EquiposInsuficientesError(Exception):
+    pass
+
+ERROR_ESTADO_INICIO = (
+    "La liga ya ha sido iniciada previamente "
+    "o se encuentra finalizada"
+)
+
+ERROR_MINIMO_EQUIPOS = (
+    "La liga no cuenta con el mínimo de equipos "
+    "requeridos para iniciar"
+)
 
 
 def _validar_datos_liga(datos: CrearLigaRequest) -> None:
@@ -341,4 +359,76 @@ def abandonar_liga(liga_id: int, club_id: int, usuario_id: int, db: Session):
     except SQLAlchemyError as error:
         db.rollback()
         raise DatosLigaInvalidosError("No se pudo abandonar la liga") from error
-   
+
+
+def iniciar_liga(
+    liga_id: int,
+    usuario_id: int,
+    db: Session,
+) -> dict:
+    try:
+        liga = db.get(Liga, liga_id)
+
+        if liga is None:
+            raise LigaNoExisteError("La liga no existe")
+
+        club_creador = db.get(Club, liga.creador_club_id)
+
+        if (
+            club_creador is None
+            or club_creador.id_usuario != usuario_id
+        ):
+            raise InicioLigaNoAutorizadoError(
+                "Solo el creador de la liga puede iniciarla"
+            )
+
+        estados_permitidos = (
+            EstadoLiga.ABIERTA.value,
+            EstadoLiga.LLENA.value,
+        )
+
+        if liga.estado not in estados_permitidos:
+            raise EstadoLigaNoPermiteInicioError(
+                ERROR_ESTADO_INICIO
+            )
+
+        cantidad_clubes = (
+            select(func.count(ClubesEnLiga.id))
+            .where(ClubesEnLiga.liga_id == liga_id)
+            .scalar_subquery()
+        )
+
+        resultado = db.execute(
+            update(Liga)
+            .where(
+                Liga.id == liga_id,
+                Liga.estado.in_(estados_permitidos),
+                cantidad_clubes >= Liga.min_equipos,
+            )
+            .values(estado=EstadoLiga.INICIADA.value)
+            .execution_options(synchronize_session=False)
+        )
+
+        if resultado.rowcount != 1:
+            db.refresh(liga)
+
+            if liga.estado not in estados_permitidos:
+                raise EstadoLigaNoPermiteInicioError(
+                    ERROR_ESTADO_INICIO
+                )
+
+            raise EquiposInsuficientesError(
+                ERROR_MINIMO_EQUIPOS
+            )
+
+        db.commit()
+
+        return {
+            "mensaje": "Liga iniciada exitosamente",
+            "liga_id": liga_id,
+            "estado": EstadoLiga.INICIADA.value,
+        }
+
+    except Exception:
+        db.rollback()
+        raise

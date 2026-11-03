@@ -1,5 +1,8 @@
-from fastapi import APIRouter, Depends, HTTPException, Response
+import logging
+from fastapi import APIRouter, Depends, HTTPException, Response, BackgroundTasks
 from sqlalchemy.orm import Session
+from fastapi.responses import JSONResponse
+
 
 from Src.models.club import Club
 from Src.models.ligas import Liga
@@ -17,20 +20,25 @@ from ..services.liga_services import (
     LigaExistenteError,
     SeleccionInvalidaError,
     LigaNoExisteError,
-    crear_liga,
-    unirse_liga,
-    obtener_todas_las_ligas,
-    abandonar_liga,
     LigaNoEncontradaError,
     ClubNoEncontradoError,
     ClubNoPerteneceALigaError,
     CreadorNoPuedeAbandonarError,
     LigaNoAbandobaleError,
+    EquiposInsuficientesError,
+    EstadoLigaNoPermiteInicioError,
+    InicioLigaNoAutorizadoError,
+    crear_liga,
+    unirse_liga,
+    obtener_todas_las_ligas,
+    abandonar_liga,
+    iniciar_liga,
 )
 from ..ws.websocket_manager import websocket_manager
 
-router = APIRouter()
+logger = logging.getLogger(__name__)
 
+router = APIRouter()
 
 @router.post('/Ligas', status_code=201)
 async def crear_liga_endpoint(datos: CrearLigaRequest,usuario_id: int = Depends(obtener_id_usuario_actual),
@@ -132,3 +140,71 @@ async def abandonar_liga_endpoint(liga_id: int, club_id: int, usuario_id: int = 
         raise HTTPException(status_code=400, detail=str(error))
 
     return {'message': 'Abandonaste la liga exitosamente'}
+
+
+@router.put("/ligas/{liga_id}/iniciar", status_code=200)
+async def iniciar_liga_endpoint(
+    liga_id: int,
+    background_tasks: BackgroundTasks,
+    usuario_id: int = Depends(obtener_id_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    try:
+        respuesta = iniciar_liga(
+            liga_id,
+            usuario_id,
+            db,
+        )
+    except LigaNoExisteError as error:
+        return JSONResponse(
+            status_code=404,
+            content={"error": str(error)},
+        )
+    except InicioLigaNoAutorizadoError as error:
+        return JSONResponse(
+            status_code=403,
+            content={"error": str(error)},
+        )
+    except EstadoLigaNoPermiteInicioError as error:
+        return JSONResponse(
+            status_code=409,
+            content={"error": str(error)},
+        )
+    except EquiposInsuficientesError as error:
+        return JSONResponse(
+            status_code=400,
+            content={"error": str(error)},
+        )
+
+    # La liga ya quedó guardada como INICIADA.
+    background_tasks.add_task(
+        notificar_inicio_liga,
+        liga_id,
+    )
+
+    return respuesta
+
+async def notificar_inicio_liga(liga_id: int) -> None:
+    try:
+        await websocket_manager.broadcast_a_liga(
+            liga_id,
+            {"event": "liga_iniciada"},
+        )
+    except Exception:
+        logger.exception(
+            "No se pudo notificar el inicio de la liga %s al lobby",
+            liga_id,
+        )
+
+    try:
+        await websocket_manager.broadcast(
+            {
+                "event": "liga_iniciada",
+                "liga_id": liga_id,
+            }
+        )
+    except Exception:
+        logger.exception(
+            "No se pudo actualizar el listado para la liga %s",
+            liga_id,
+        )
