@@ -121,6 +121,11 @@ class DirectorDelPartido:
 
         self._iniciado = False
 
+    @property
+    def estado(self) -> EstadoPartido:
+        """Devuelve el estado del partido en ejecución."""
+        return self._estado
+
     # ------------------------------------------------------------------
     # API pública
     # ------------------------------------------------------------------
@@ -140,7 +145,7 @@ class DirectorDelPartido:
         self._iniciado = True
         registrar_partido_activo(
             self._estado.partido_id,
-            self._estado,
+            self,
         )
 
         try:
