@@ -9,7 +9,6 @@ from Src.config.comportamientos_default import COMPORTAMIENTOS_DEFAULT
 from Src.models.comportamiento import Comportamiento
 from Src.config.seed import cargar_comportamientos_default
 
-
 @pytest.fixture(autouse=True)
 def limpiar_usuarios():
     db = SessionLocal()

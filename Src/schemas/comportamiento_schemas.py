@@ -10,3 +10,7 @@ class CrearComportamientoResponse(BaseModel):
     id_usuario: int
     nombre_comportamiento: str
     codigo_python: str
+
+class ActualizarComportamiento(BaseModel):
+    nombre: str = Field(min_length=1, max_length=100)
+    codigo: str = Field(min_length=1)

@@ -1,6 +1,8 @@
 # ----- Imports del proyecto
 from ..models.usuario import Usuario
 from ..models.comportamiento import Comportamiento
+from ..models.partido import Partido
+from ..models.club import Club
 from ..schemas.usuario_schemas import RegistroUsuario, LoginUsuario
 
 # ------- Imports de librerias externas
@@ -22,6 +24,7 @@ class UsuarioExistenteError(Exception):
 
 class CredencialesInvalidasError(Exception):
     pass
+
 
 def crear_usuario(datos_usuario: RegistroUsuario, db: Session) -> Usuario:
 
