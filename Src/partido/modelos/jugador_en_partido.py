@@ -28,6 +28,7 @@ class JugadorEnPartido:
         id_comportamiento: Optional[int] = None,
         dorsal: Optional[int] = None,
         nombre_jugador: Optional[str] = None,
+        seleccion_partido_id: int | None = None,
     ):
 
         if es_titular and id_comportamiento is None:
@@ -44,6 +45,7 @@ class JugadorEnPartido:
         self._id_comportamiento = id_comportamiento
         self._esperando_cambio = False
         self._tick_disponible_para_patear = 0
+        self._seleccion_partido_id = seleccion_partido_id
 
 
     @property
@@ -77,6 +79,10 @@ class JugadorEnPartido:
     @property
     def esperando_cambio(self) -> bool:
         return self._esperando_cambio
+      
+    @property
+    def seleccion_partido_id(self) -> int | None:
+        return self._seleccion_partido_id
 
     def puede_patear_en_tick(self, tick: int) -> bool:
         return tick >= self._tick_disponible_para_patear

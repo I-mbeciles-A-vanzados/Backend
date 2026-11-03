@@ -501,6 +501,7 @@ def _crear_director(
                     id_comportamiento=seleccion.id_comportamiento,
                     dorsal=jugador.dorsal,
                     nombre_jugador=jugador.nombre_jugador,
+                    seleccion_partido_id=seleccion.id,
                 )
             )
 

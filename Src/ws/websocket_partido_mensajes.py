@@ -4,6 +4,7 @@ from ..partido.modelos.estado_partido import EstadoPartido
 def _crear_datos_jugador(jugador) -> dict:
     return {
         "id": jugador.id_jugador,
+        "seleccion_partido_id": jugador.seleccion_partido_id,
         "dorsal": jugador.dorsal,
         "nombre": jugador.nombre_jugador,
     }

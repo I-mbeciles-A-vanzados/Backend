@@ -29,6 +29,11 @@ from Src.services.cambio_partido_service import (
     guardar_cambios_aplicados,
 )
 
+from Src.services import partido_service
+from Src.ws.websocket_partido_mensajes import (
+        crear_mensaje_inicio_partido,
+        crear_mensaje_tick,
+    )
 
 from Src.partido.direccion.director_del_partido import partidos_activos
 from Src.partido.direccion.director_del_partido import DirectorDelPartido
@@ -295,3 +300,102 @@ def test_nuevo_cambio_usa_los_roles_actualizados(entorno):
         "/partidos/100/cambio", json={"titular": 456, "suplente": 123}
     ).status_code == 202
     assert partidos_activos[100]._cambios_pendientes[10] == (2, 1)
+
+
+def test_ids_del_mensaje_inicial_permiten_solicitar_y_aplicar_el_cambio(
+    entorno, monkeypatch,
+):
+
+    cliente, sesiones = entorno
+
+    with sesiones() as db:
+        for jugador_id, club_id, es_titular in [
+            (4, 10, True), (5, 10, True),
+            (6, 10, False), (7, 10, False),
+            (8, 20, True), (9, 20, True), (10, 20, True),
+            (11, 20, False), (12, 20, False),
+        ]:
+            db.add(Jugador(
+                id=jugador_id,
+                nombre_jugador=f"Jugador {jugador_id}",
+                dorsal=jugador_id,
+                power=60, agility=60, control=60, speed=60, strength=60,
+                id_club=club_id,
+            ))
+            db.flush()
+            db.add(SeleccionPartido(
+                id=1000 + jugador_id,
+                partido_id=100,
+                club_id=club_id,
+                jugador_id=jugador_id,
+                es_titular=es_titular,
+                id_comportamiento=7 if es_titular else None,
+            ))
+        db.commit()
+        ids_esperados = {
+            seleccion.jugador_id: seleccion.id
+            for seleccion in db.query(SeleccionPartido).filter_by(partido_id=100)
+        }
+
+    monkeypatch.setattr(partido_service, "SessionLocal", sesiones)
+    with sesiones() as db:
+        director = partido_service._crear_director(db.get(Partido, 100), db)
+
+    mensaje = crear_mensaje_inicio_partido(director._estado)
+    jugadores_publicados = [
+        jugador
+        for lado in ("club_izquierda", "club_derecha")
+        for rol in ("titulares", "suplentes")
+        for jugador in mensaje[lado][rol]
+    ]
+    assert len(jugadores_publicados) == 12
+    assert {
+        jugador["id"]: jugador["seleccion_partido_id"]
+        for jugador in jugadores_publicados
+    } == ids_esperados
+    assert all(
+        jugador["id"] != jugador["seleccion_partido_id"]
+        for jugador in jugadores_publicados
+    )
+
+    club_local = mensaje["club_izquierda"]
+    titular = next(j for j in club_local["titulares"] if j["id"] == 1)
+    suplente = next(j for j in club_local["suplentes"] if j["id"] == 2)
+    assert titular["seleccion_partido_id"] == 123
+    assert suplente["seleccion_partido_id"] == 456
+
+    respuesta = cliente.put(
+        "/partidos/100/cambio",
+        json={
+            "titular": titular["seleccion_partido_id"],
+            "suplente": suplente["seleccion_partido_id"],
+        },
+    )
+    assert respuesta.status_code == 202, respuesta.text
+    assert director._cambios_pendientes[10] == (1, 2)
+    with sesiones() as db:
+        assert db.get(SeleccionPartido, 123).es_titular is True
+        assert db.get(SeleccionPartido, 456).es_titular is False
+
+    asyncio.run(director.entretiempo(1))
+    modulo.websocket_manager.broadcast_a_partido.assert_awaited_once_with(
+        100,
+        {"event": "entretiempo", "cambios": [{"sale": 123, "entra": 456}]},
+    )
+    with sesiones() as db:
+        assert db.get(SeleccionPartido, 123).es_titular is False
+        assert db.get(SeleccionPartido, 456).es_titular is True
+
+    ids_tick = {j["id"] for j in crear_mensaje_tick(director._estado)["Jugadores"]}
+    assert ids_tick == set(ids_esperados)
+
+
+def test_ids_de_jugador_no_reemplazan_ids_de_seleccion(entorno):
+    cliente, _ = entorno
+    respuesta = cliente.put(
+        "/partidos/100/cambio",
+        json={"titular": 1, "suplente": 2},
+    )
+    assert respuesta.status_code == 404
+    assert respuesta.json() == {"detail": ERROR_JUGADOR_NO_EXISTE}
+    assert partidos_activos[100]._cambios_pendientes[10] is None
