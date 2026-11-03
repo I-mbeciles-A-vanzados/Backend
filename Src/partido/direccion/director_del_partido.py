@@ -60,7 +60,6 @@ class DirectorDelPartido:
         total_ticks_partido: int,
         posicion_pelota_saque,
         posiciones_jugadores_saque: Mapping[int, object],
-        comportamientos_asignados: Mapping[int, int],
         selecciones_por_jugador: Mapping[int, int] | None = None,
         guardar_cambios=None,
     ):
@@ -395,8 +394,10 @@ class DirectorDelPartido:
     # ------------------------------------------------------------------
 
     def _aplicar_cambios_solicitados(self) -> list[dict]:
+        """Transfiere el comportamiento actual del titular al suplente."""
         preparados = []
         cambios = []
+        cambios_para_guardar = []
         for id_club, cambio in self._cambios_pendientes.items():
             if cambio is None:
                 continue
@@ -407,56 +408,31 @@ class DirectorDelPartido:
 
             if not titular.es_titular or suplente.es_titular:
                 raise ValueError("Roles inválidos para la sustitución")
-            
-            comportamiento = self._comportamientos_asignados[sale]
-            posicion_saque = self._saque_jugadores[sale]
-            preparados.append((titular, suplente, comportamiento, posicion_saque))
-            cambios.append({
+            if titular.id_comportamiento is None or titular.comportamiento_cargado is None:
+                raise ValueError("El nuevo titular necesita comportamiento")
+
+            preparados.append((titular, suplente, self._saque_jugadores[sale]))
+            cambio_publico = {
                 "sale": self._selecciones_por_jugador[sale],
                 "entra": self._selecciones_por_jugador[entra],
+            }
+            cambios.append(cambio_publico)
+            cambios_para_guardar.append({
+                **cambio_publico,
+                "id_comportamiento": titular.id_comportamiento,
             })
 
-        # persiste solamente al aplicar y si falla se conserva la cola
-        # y los jugadores actuales, sin anunciar un cambio exitoso.
+        # Guardar el comportamiento actual, incluso si cambió durante el juego.
+        # Si falla la BD, todavía no se modificaron los jugadores ni la cola.
         if cambios and self._guardar_cambios is not None:
-            self._guardar_cambios(cambios)
+            self._guardar_cambios(cambios_para_guardar)
 
-        for titular, suplente, comportamiento, posicion_saque in preparados:
+        for titular, suplente, posicion_saque in preparados:
             sale, entra = titular.id_jugador, suplente.id_jugador
-            titular.reemplazar_por(suplente, comportamiento)
-            self._comportamientos_asignados.pop(sale)
-            self._comportamientos_asignados[entra] = comportamiento
+            titular.reemplazar_por(suplente)
             self._saque_jugadores[sale] = (0, 0)
             self._saque_jugadores[entra] = posicion_saque
 
-            id_titular, id_suplente = cambio
-
-            equipo = next(
-                equipo
-                for equipo in self._estado.equipos
-                if equipo.club_id == id_club
-            )
-
-            jugadores = {
-                jugador.id_jugador: jugador
-                for jugador in equipo.jugadores
-            }
-
-            titular = jugadores[id_titular]
-            suplente = jugadores[id_suplente]
-
-            # Actualizar la titularidad.
-            titular.es_titular = False
-            suplente.es_titular = True
-
-            # Transferir el comportamiento al nuevo titular.
-            suplente.cambiar_comportamiento(
-                titular.id_comportamiento,
-                titular.comportamiento_cargado,
-            )
-            titular.cambiar_comportamiento(None, None)
-
-        # Limpiar las solicitudes sin eliminar las claves de los clubes.
         for id_club in self._cambios_pendientes:
             self._cambios_pendientes[id_club] = None
         return cambios
