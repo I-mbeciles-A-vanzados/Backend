@@ -1,24 +1,19 @@
 from types import MappingProxyType, SimpleNamespace
-from unittest.mock import Mock
 
 import pytest
 
-from Src.partido.cerebro.comportamiento import cargador as modulo_cargador
+from Src.partido.cerebro.comportamiento.cargador import cargar_comportamiento
 from Src.partido.cerebro.comportamiento.primitivas import PRIMITIVAS
 from Src.partido.cerebro.cerebro_jugador import CerebroLocal
 from Src.partido.cerebro.contexto_ejecucion import (
     INTENCION_POR_DEFECTO,
     Intencion,
+    contexto_actual,
 )
+from Src.partido.modelos.jugador_en_partido import JugadorEnPartido, Pacss
 
 
-PACSS = SimpleNamespace(
-    power=60,
-    agility=60,
-    control=60,
-    speed=60,
-    strength=60,
-)
+PACSS = Pacss(60, 60, 60, 60, 60)
 
 CONSTANTES = MappingProxyType({
     "POSICION_ARCO_CONTRINCANTE": (100, 25),
@@ -70,12 +65,12 @@ def registro(id_comportamiento, codigo, nombre="t"):
 @pytest.fixture
 def preparar_bd(monkeypatch):
     registros = {}
-    db = Mock()
+    db = SimpleNamespace()
 
     def obtener_registro(modelo, id_comportamiento):
         return registros.get(id_comportamiento)
 
-    db.get.side_effect = obtener_registro
+    db.get = obtener_registro
 
     class SesionSimulada:
         def __enter__(self):
@@ -84,51 +79,61 @@ def preparar_bd(monkeypatch):
         def __exit__(self, exc_type, exc_value, traceback):
             return False
 
-    session_local = Mock(side_effect=SesionSimulada)
-
+    import Src.partido.cerebro.comportamiento.cargador as modulo_cargador
     monkeypatch.setattr(
         modulo_cargador,
         "SessionLocal",
-        session_local,
+        SesionSimulada,
     )
 
-    return registros, db, session_local
+    return registros
 
-def decidir(cerebro, id_jugador, id_comportamiento, mi=(0, 0)):
+
+def crear_jugador_con_comportamiento(id_jugador, id_comportamiento, preparar_bd):
+    cargado = cargar_comportamiento(id_comportamiento, PRIMITIVAS)
+    return JugadorEnPartido(
+        id_jugador=id_jugador,
+        pacss=PACSS,
+        posicion_inicial=(0, 0),
+        es_titular=True,
+        id_comportamiento=id_comportamiento,
+        comportamiento_cargado=cargado,
+    )
+
+
+def decidir(cerebro, jugador, mi=(0, 0)):
     return cerebro.decidir(
-        id_jugador,
-        id_comportamiento,
+        jugador,
         percepcion(mi=mi),
         CONSTANTES,
     )
 
 
 def test_decide_con_el_comportamiento_asignado_al_jugador(preparar_bd):
-    registros, _, _ = preparar_bd
-
-    registros[10] = registro(10, AVANZAR, "avanzar")
+    preparar_bd[10] = registro(10, AVANZAR, "avanzar")
 
     cerebro = CerebroLocal()
+    jugador = crear_jugador_con_comportamiento(1, 10, preparar_bd)
 
-    resultado = decidir(cerebro, 1, 10)
+    resultado = decidir(cerebro, jugador)
 
     assert resultado == Intencion("mover", "adelante", 100)
     assert cerebro.incidentes == []
 
 
 def test_cada_jugador_puede_usar_un_comportamiento_distinto(preparar_bd):
-    registros, _, _ = preparar_bd
-
-    registros[10] = registro(10, AVANZAR, "avanzar")
-    registros[20] = registro(20, PATEAR, "patear")
+    preparar_bd[10] = registro(10, AVANZAR, "avanzar")
+    preparar_bd[20] = registro(20, PATEAR, "patear")
 
     cerebro = CerebroLocal()
+    jugador_1 = crear_jugador_con_comportamiento(1, 10, preparar_bd)
+    jugador_2 = crear_jugador_con_comportamiento(2, 20, preparar_bd)
 
-    assert decidir(cerebro, 1, 10) == Intencion(
+    assert decidir(cerebro, jugador_1) == Intencion(
         "mover", "adelante", 100
     )
 
-    assert decidir(cerebro, 2, 20) == Intencion(
+    assert decidir(cerebro, jugador_2) == Intencion(
         "patear", "atrás", 80
     )
 
@@ -136,8 +141,6 @@ def test_cada_jugador_puede_usar_un_comportamiento_distinto(preparar_bd):
 def test_entrega_al_comportamiento_la_percepcion_y_constantes_recibidas(
     preparar_bd,
 ):
-    registros, _, _ = preparar_bd
-
     codigo = (
         "def comportamiento():\n"
         "    x, y = obtener_mi_posicion()\n"
@@ -145,56 +148,56 @@ def test_entrega_al_comportamiento_la_percepcion_y_constantes_recibidas(
         "    moverse_hacia('adelante' if x < arco_x else 'atrás', 100)\n"
     )
 
-    registros[10] = registro(10, codigo)
+    preparar_bd[10] = registro(10, codigo)
 
     cerebro = CerebroLocal()
+    jugador = crear_jugador_con_comportamiento(1, 10, preparar_bd)
 
-    assert decidir(cerebro, 1, 10, mi=(10, 10)).detalle == "adelante"
-    assert decidir(cerebro, 1, 10, mi=(100, 10)).detalle == "atrás"
+    assert decidir(cerebro, jugador, mi=(10, 10)).detalle == "adelante"
+    assert decidir(cerebro, jugador, mi=(100, 10)).detalle == "atrás"
 
 
 def test_un_comportamiento_puede_ser_compartido_por_varios_jugadores(
     preparar_bd,
 ):
-    registros, _, _ = preparar_bd
-
-    registros[10] = registro(10, CONDICIONAL, "condicional")
+    preparar_bd[10] = registro(10, CONDICIONAL, "condicional")
 
     cerebro = CerebroLocal()
+    jugador_1 = crear_jugador_con_comportamiento(1, 10, preparar_bd)
+    jugador_2 = crear_jugador_con_comportamiento(2, 10, preparar_bd)
+    jugador_3 = crear_jugador_con_comportamiento(3, 10, preparar_bd)
 
-    assert decidir(cerebro, 1, 10, mi=(1, 0)) == Intencion(
+    assert decidir(cerebro, jugador_1, mi=(1, 0)) == Intencion(
         "mover", "adelante", 100
     )
 
-    assert decidir(cerebro, 2, 10, mi=(9, 0)) == INTENCION_POR_DEFECTO
+    assert decidir(cerebro, jugador_2, mi=(9, 0)) == INTENCION_POR_DEFECTO
 
-    assert decidir(cerebro, 3, 10, mi=(2, 0)) == Intencion(
+    assert decidir(cerebro, jugador_3, mi=(2, 0)) == Intencion(
         "mover", "adelante", 100
     )
 
 
 def test_cada_decision_usa_un_contexto_nuevo(preparar_bd):
-    registros, _, _ = preparar_bd
-
-    registros[10] = registro(10, CONDICIONAL)
+    preparar_bd[10] = registro(10, CONDICIONAL)
 
     cerebro = CerebroLocal()
+    jugador = crear_jugador_con_comportamiento(1, 10, preparar_bd)
 
-    assert decidir(cerebro, 1, 10, mi=(1, 0)) == Intencion(
+    assert decidir(cerebro, jugador, mi=(1, 0)) == Intencion(
         "mover", "adelante", 100
     )
 
-    assert decidir(cerebro, 1, 10, mi=(9, 0)) == INTENCION_POR_DEFECTO
+    assert decidir(cerebro, jugador, mi=(9, 0)) == INTENCION_POR_DEFECTO
 
 
 def test_un_comportamiento_roto_no_interrumpe_el_partido(preparar_bd):
-    registros, _, _ = preparar_bd
-
-    registros[10] = registro(10, ROTO, "roto")
+    preparar_bd[10] = registro(10, ROTO, "roto")
 
     cerebro = CerebroLocal()
+    jugador = crear_jugador_con_comportamiento(7, 10, preparar_bd)
 
-    assert decidir(cerebro, 7, 10) == INTENCION_POR_DEFECTO
+    assert decidir(cerebro, jugador) == INTENCION_POR_DEFECTO
 
     assert len(cerebro.incidentes) == 1
     assert cerebro.incidentes[0]["id_jugador"] == 7
@@ -202,109 +205,15 @@ def test_un_comportamiento_roto_no_interrumpe_el_partido(preparar_bd):
     assert cerebro.incidentes[0]["error"]
 
 
-def test_comportamiento_inexistente_devuelve_intencion_por_defecto(
-    preparar_bd,
-):
-    _, db, _ = preparar_bd
-
-    cerebro = CerebroLocal()
-
-    resultado = decidir(cerebro, 7, 999)
-
-    assert resultado == INTENCION_POR_DEFECTO
-
-    assert len(cerebro.incidentes) == 1
-    assert cerebro.incidentes[0]["id_jugador"] == 7
-    assert cerebro.incidentes[0]["id_comportamiento"] == 999
-
-    # El registro no existe.
-    assert db.get.call_count == 1
-    assert db.get.call_args.args[1] == 999
-
-def test_error_de_carga_se_registra_y_no_interrumpe_el_partido(
-    preparar_bd,
-):
-    registros, _, _ = preparar_bd
-
-    registros[10] = registro(
-        10,
-        "x = 1\n",
-        "sin_funcion",
-    )
-
-    cerebro = CerebroLocal()
-
-    resultado = decidir(cerebro, 7, 10)
-
-    assert resultado == INTENCION_POR_DEFECTO
-
-    assert len(cerebro.incidentes) == 1
-    assert cerebro.incidentes[0]["id_jugador"] == 7
-    assert cerebro.incidentes[0]["id_comportamiento"] == 10
-    assert "sin_funcion" in cerebro.incidentes[0]["error"]
-
-
-def test_comportamiento_cargado_se_reutiliza_desde_la_cache(
-    preparar_bd,
-):
-    registros, db, session_local = preparar_bd
-    registros[10] = registro(10, AVANZAR, "avanzar")
-
-    cerebro = CerebroLocal()
-
-    primera = decidir(cerebro, 1, 10)
-    segunda = decidir(cerebro, 2, 10)
-
-    assert primera == segunda == Intencion(
-        "mover", "adelante", 100
-    )
-
-    assert db.get.call_count == 1
-    assert session_local.call_count == 1
-
-
-def test_un_error_de_carga_no_se_guarda_en_la_cache(preparar_bd):
-    registros, db, session_local = preparar_bd
-    registros[10] = registro(10, "x = 1\n", "invalido")
-
-    cerebro = CerebroLocal()
-
-    assert decidir(cerebro, 1, 10) == INTENCION_POR_DEFECTO
-    assert decidir(cerebro, 1, 10) == INTENCION_POR_DEFECTO
-
-    assert db.get.call_count == 2
-    assert session_local.call_count == 2
-
-    assert 10 not in cerebro._cache
-    assert len(cerebro.incidentes) == 2
-
-def test_un_error_de_ejecucion_no_invalida_el_comportamiento_cacheado(
-    preparar_bd,
-):
-    registros, db, session_local = preparar_bd
-    registros[10] = registro(10, ROTO, "roto")
-
-    cerebro = CerebroLocal()
-
-    assert decidir(cerebro, 1, 10) == INTENCION_POR_DEFECTO
-    assert decidir(cerebro, 2, 10) == INTENCION_POR_DEFECTO
-
-    assert 10 in cerebro._cache
-
-    assert db.get.call_count == 1
-    assert session_local.call_count == 1
-
-    assert [i["id_jugador"] for i in cerebro.incidentes] == [1, 2]
-
 def test_el_contexto_se_desactiva_aunque_falle_la_ejecucion(
     preparar_bd,
 ):
-    registros, _, _ = preparar_bd
-    registros[10] = registro(10, ROTO, "roto")
+    preparar_bd[10] = registro(10, ROTO, "roto")
 
     cerebro = CerebroLocal()
+    jugador = crear_jugador_con_comportamiento(1, 10, preparar_bd)
 
-    assert decidir(cerebro, 1, 10) == INTENCION_POR_DEFECTO
+    assert decidir(cerebro, jugador) == INTENCION_POR_DEFECTO
 
     with pytest.raises(RuntimeError):
         PRIMITIVAS["obtener_mi_posicion"]()

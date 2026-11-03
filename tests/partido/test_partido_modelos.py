@@ -1,3 +1,5 @@
+from unittest.mock import Mock
+
 import pytest
 
 from Src.partido.modelos.cancha import (
@@ -23,6 +25,7 @@ def crear_jugadores_dinamicos(id_inicial: int):
             posicion_inicial=(indice, 10),
             es_titular=indice <= 3,
             id_comportamiento=id_inicial + indice if indice <= 3 else None,
+            comportamiento_cargado=Mock() if indice <= 3 else None,
         )
         for indice in range(1, 7)
     ]
@@ -62,6 +65,7 @@ def test_jugador_valida_rol_y_mueve_su_posicion():
 
     assert jugador.es_titular is True
     assert jugador.id_comportamiento == 1
+    assert jugador.comportamiento_cargado is not None
     jugador.mover_a((20, 30))
     assert jugador.posicion_tick == Posicion(20, 30)
 
@@ -70,6 +74,36 @@ def test_jugador_valida_rol_y_mueve_su_posicion():
 
     with pytest.raises(ValueError):
         JugadorEnPartido(100, PACSS, (0, 0), False, 10)
+
+    with pytest.raises(ValueError):
+        JugadorEnPartido(101, PACSS, (0, 0), True, id_comportamiento=1)
+
+    with pytest.raises(ValueError):
+        JugadorEnPartido(
+            102, PACSS, (0, 0), False, comportamiento_cargado=Mock()
+        )
+
+
+def test_jugador_cambia_comportamiento_de_forma_consistente():
+    jugador = crear_jugadores_dinamicos(0)[0]
+    nuevo = Mock()
+
+    jugador.cambiar_comportamiento(99, nuevo)
+
+    assert jugador.id_comportamiento == 99
+    assert jugador.comportamiento_cargado is nuevo
+
+
+def test_jugador_permite_limpiar_comportamiento_a_suplente():
+    jugador = JugadorEnPartido(
+        99, PACSS, (0, 0), True, id_comportamiento=1, comportamiento_cargado=Mock()
+    )
+
+    jugador.es_titular = False
+    jugador.cambiar_comportamiento(None, None)
+
+    assert jugador.id_comportamiento is None
+    assert jugador.comportamiento_cargado is None
 
 
 def test_equipo_conserva_jugadores_arcos_y_goles():
