@@ -6,7 +6,13 @@ from Src.models.ligas import Liga
 
 from ..config.bd import get_db
 from ..config.security import obtener_id_usuario_actual
-from ..schemas.liga_schemas import CrearLigaRequest, UnirseLigaRequest, LigaResponse
+from ..schemas.liga_schemas import (
+    AlineacionResponse,
+    CambiarAlineacionRequest,
+    CrearLigaRequest,
+    LigaResponse,
+    UnirseLigaRequest,
+)
 from ..services.liga_services import (
     ClubYaInscriptoError,
     DatosLigaInvalidosError,
@@ -21,11 +27,13 @@ from ..services.liga_services import (
     unirse_liga,
     obtener_todas_las_ligas,
     abandonar_liga,
+    cambiar_alineacion,
     LigaNoEncontradaError,
     ClubNoEncontradoError,
     ClubNoPerteneceALigaError,
     CreadorNoPuedeAbandonarError,
     LigaNoAbandobaleError,
+    JugadorNoEncontradoError,
 )
 from ..ws.websocket_manager import websocket_manager
 
@@ -132,3 +140,23 @@ async def abandonar_liga_endpoint(liga_id: int, club_id: int, usuario_id: int = 
         raise HTTPException(status_code=400, detail=str(error))
 
     return {'message': 'Abandonaste la liga exitosamente'}
+
+
+@router.put('/liga/{liga_id}/{club_id}/alineacion', status_code=200, response_model=AlineacionResponse)
+async def cambiar_alineacion_endpoint(
+    liga_id: int,
+    club_id: int,
+    datos: CambiarAlineacionRequest,
+    usuario_id: int = Depends(obtener_id_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    try:
+        return cambiar_alineacion(liga_id, club_id, datos, usuario_id, db)
+    except (LigaNoEncontradaError, ClubNoEncontradoError, JugadorNoEncontradoError) as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    except ClubNoPerteneceALigaError as error:
+        raise HTTPException(status_code=409, detail=str(error))
+    except AccesoLigaDenegadoError as error:
+        raise HTTPException(status_code=403, detail=str(error))
+    except SeleccionInvalidaError as error:
+        raise HTTPException(status_code=422, detail=str(error))
