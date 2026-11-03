@@ -12,7 +12,10 @@ from ..schemas.partido_schemas import (
 )
 
 from ..partido.cerebro.cerebro_jugador import CerebroLocal
-from ..partido.cerebro.comportamiento.cargador import cargar_comportamiento
+from ..partido.cerebro.comportamiento.cargador import (
+    ErrorDeCargaDeComportamiento,
+    cargar_comportamiento,
+)
 from ..partido.cerebro.comportamiento.primitivas import PRIMITIVAS
 from ..partido.direccion.director_del_partido import DirectorDelPartido
 from ..partido.engine.motor_de_juego import MotorDeJuego
@@ -38,6 +41,10 @@ class AmistosoNoDisponibleError(Exception):
 
 
 class AccesoAmistosoDenegadoError(Exception):
+    pass
+
+
+class ErrorDeCargaEnPartidoError(Exception):
     pass
 
 
@@ -305,11 +312,19 @@ def unirse_amistoso(
                 )
             )
 
-        db.commit()
-        db.refresh(partido)
+        db.flush()
+
+        director = _crear_director(partido, db)
 
     except AmistosoNoDisponibleError:
         raise
+
+    except ErrorDeCargaDeComportamiento as error:
+        db.rollback()
+
+        raise ErrorDeCargaEnPartidoError(
+            "No se pudo cargar uno de los comportamientos del partido"
+        ) from error
 
     except SQLAlchemyError as error:
         db.rollback()
@@ -318,7 +333,10 @@ def unirse_amistoso(
             "No se pudo guardar la selección del amistoso"
         ) from error
 
-    return _crear_director(partido, db)
+    db.commit()
+    db.refresh(partido)
+
+    return director
 
 
 def _validar_seleccion(
