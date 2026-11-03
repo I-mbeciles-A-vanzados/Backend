@@ -567,7 +567,6 @@ def _crear_director(
         total_ticks_partido=600,
         posicion_pelota_saque=Cancha.mediocampo,
         posiciones_jugadores_saque=posiciones_saque,
-        comportamientos_asignados=asignaciones,
         selecciones_por_jugador={
             seleccion.jugador_id: seleccion.id
             for seleccion in selecciones
@@ -576,4 +575,3 @@ def _crear_director(
     )
     partidos_activos[partido_id] = director
     return director
-    )

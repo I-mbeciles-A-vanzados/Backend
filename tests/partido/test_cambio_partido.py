@@ -139,7 +139,7 @@ def entorno(monkeypatch):
         db.commit()
 
     jugadores = [
-        JugadorEnPartido(1, Pacss(60, 60, 60, 60, 60), (10, 25), True, 7),
+        JugadorEnPartido(1, Pacss(60, 60, 60, 60, 60), (10, 25), True, 7, comportamiento_cargado=Mock()),
         JugadorEnPartido(2, Pacss(60, 60, 60, 60, 60), (0, 0), False),
         JugadorEnPartido(3, Pacss(60, 60, 60, 60, 60), (0, 0), False),
     ]
@@ -162,7 +162,6 @@ def entorno(monkeypatch):
         cerebro=Mock(), motor=Mock(), total_ticks_partido=4,
         posicion_pelota_saque=(50, 25),
         posiciones_jugadores_saque={1: (10, 25), 2: (0, 0), 3: (0, 0)},
-        comportamientos_asignados={1: 7},
         selecciones_por_jugador={1: 123, 2: 456, 3: 789},
         guardar_cambios=guardar,
     )
@@ -271,7 +270,7 @@ def test_entretiempo_aplica_y_no_repite(entorno):
 
     asyncio.run(ejecutar())
     modulo.websocket_manager.broadcast_a_partido.assert_awaited_once_with(
-        100, {"event": "entretiempo", "cambios": [{"sale": 123, "entra": 456}]}
+        100, {"evento": "entretiempo", "cambios": [{"sale": 123, "entra": 456}]}
     )
     with sesiones() as db:
         sale = db.get(SeleccionPartido, 123)
@@ -286,7 +285,7 @@ def test_entretiempo_aplica_y_no_repite(entorno):
 def test_entretiempo_sin_cambios_publica_lista_vacia(entorno):
     asyncio.run(partidos_activos[100].entretiempo(1))
     modulo.websocket_manager.broadcast_a_partido.assert_awaited_once_with(
-        100, {"event": "entretiempo", "cambios": []}
+        100, {"evento": "entretiempo", "cambios": []}
     )
 
 
@@ -337,6 +336,7 @@ def test_ids_del_mensaje_inicial_permiten_solicitar_y_aplicar_el_cambio(
             for seleccion in db.query(SeleccionPartido).filter_by(partido_id=100)
         }
 
+    monkeypatch.setattr(partido_service, "cargar_comportamiento", Mock(return_value=Mock()))
     monkeypatch.setattr(partido_service, "SessionLocal", sesiones)
     with sesiones() as db:
         director = partido_service._crear_director(db.get(Partido, 100), db)
@@ -380,7 +380,7 @@ def test_ids_del_mensaje_inicial_permiten_solicitar_y_aplicar_el_cambio(
     asyncio.run(director.entretiempo(1))
     modulo.websocket_manager.broadcast_a_partido.assert_awaited_once_with(
         100,
-        {"event": "entretiempo", "cambios": [{"sale": 123, "entra": 456}]},
+        {"evento": "entretiempo", "cambios": [{"sale": 123, "entra": 456}]},
     )
     with sesiones() as db:
         assert db.get(SeleccionPartido, 123).es_titular is False
@@ -399,3 +399,25 @@ def test_ids_de_jugador_no_reemplazan_ids_de_seleccion(entorno):
     assert respuesta.status_code == 404
     assert respuesta.json() == {"detail": ERROR_JUGADOR_NO_EXISTE}
     assert partidos_activos[100]._cambios_pendientes[10] is None
+
+
+def test_persiste_el_comportamiento_actual_al_aplicar_la_sustitucion(entorno):
+    cliente, sesiones = entorno
+    with sesiones() as db:
+        db.add(Comportamiento(
+            id=88, id_usuario=1, nombre="Nuevo", codigo="def comportamiento():\n    pass\n",
+        ))
+        db.commit()
+    director = partidos_activos[100]
+    titular = director._estado.equipos[0].jugador(1)
+    nuevo = Mock()
+    titular.cambiar_comportamiento(88, nuevo)
+    respuesta = cliente.put(
+        "/partidos/100/cambio", json={"titular": 123, "suplente": 456},
+    )
+    assert respuesta.status_code == 202, respuesta.text
+    asyncio.run(director.entretiempo(1))
+    with sesiones() as db:
+        assert db.get(SeleccionPartido, 456).id_comportamiento == 88
+        assert db.get(SeleccionPartido, 123).id_comportamiento is None
+    assert director._estado.equipos[0].jugador(2).comportamiento_cargado is nuevo
