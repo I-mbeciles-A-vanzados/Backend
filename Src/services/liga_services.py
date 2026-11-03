@@ -5,7 +5,7 @@ from ..models.club import Club
 from ..models.comportamiento import Comportamiento
 from ..models.jugador import Jugador
 from ..models.ligas import ClubesEnLiga, EstadoLiga, Liga, SeleccionLiga
-from ..schemas.liga_schemas import CrearLigaRequest, UnirseLigaRequest
+from ..schemas.liga_schemas import CambiarAlineacionRequest, CrearLigaRequest, UnirseLigaRequest
 
 
 class DatosLigaInvalidosError(Exception):
@@ -42,6 +42,9 @@ class ClubNoEncontradoError(Exception):
     pass
 
 class ClubNoPerteneceALigaError(Exception):
+    pass
+
+class JugadorNoEncontradoError(Exception):
     pass
 
 class CreadorNoPuedeAbandonarError(Exception):
@@ -341,4 +344,107 @@ def abandonar_liga(liga_id: int, club_id: int, usuario_id: int, db: Session):
     except SQLAlchemyError as error:
         db.rollback()
         raise DatosLigaInvalidosError("No se pudo abandonar la liga") from error
-   
+
+
+def cambiar_alineacion(
+    liga_id: int,
+    club_id: int,
+    datos: CambiarAlineacionRequest,
+    usuario_id: int,
+    db: Session,
+) -> dict:
+    liga = db.get(Liga, liga_id)
+    if liga is None:
+        raise LigaNoEncontradaError("La liga no existe")
+
+    club = db.get(Club, club_id)
+    if club is None:
+        raise ClubNoEncontradoError("El club no existe")
+
+    pertenece = (
+        db.query(ClubesEnLiga)
+        .filter(
+            ClubesEnLiga.liga_id == liga_id,
+            ClubesEnLiga.club_id == club_id,
+        )
+        .first()
+    )
+    if pertenece is None:
+        raise ClubNoPerteneceALigaError("El club no pertenece a la liga")
+
+    if club.id_usuario != usuario_id:
+        raise AccesoLigaDenegadoError("El club no pertenece al usuario")
+
+    seleccion_titular = (
+        db.query(SeleccionLiga)
+        .filter(
+            SeleccionLiga.liga_id == liga_id,
+            SeleccionLiga.club_id == club_id,
+            SeleccionLiga.jugador_id == datos.jugador_titular_id,
+        )
+        .first()
+    )
+    seleccion_suplente = (
+        db.query(SeleccionLiga)
+        .filter(
+            SeleccionLiga.liga_id == liga_id,
+            SeleccionLiga.club_id == club_id,
+            SeleccionLiga.jugador_id == datos.jugador_suplente_id,
+        )
+        .first()
+    )
+
+    if seleccion_titular is None or seleccion_suplente is None:
+        raise JugadorNoEncontradoError("Jugador no encontrado en la alineación")
+
+    if seleccion_titular.jugador_id == seleccion_suplente.jugador_id:
+        raise SeleccionInvalidaError("Los jugadores seleccionados son el mismo")
+
+    if not seleccion_titular.es_titular:
+        raise SeleccionInvalidaError("El primer jugador no es titular")
+
+    if seleccion_suplente.es_titular:
+        raise SeleccionInvalidaError("El segundo jugador no es suplente")
+
+    try:
+        seleccion_titular.es_titular = False
+        seleccion_suplente.es_titular = True
+        db.commit()
+
+        selecciones = (
+            db.query(SeleccionLiga)
+            .filter(
+                SeleccionLiga.liga_id == liga_id,
+                SeleccionLiga.club_id == club_id,
+            )
+            .all()
+        )
+    except SQLAlchemyError as error:
+        db.rollback()
+        raise DatosLigaInvalidosError("No se pudo actualizar la alineación") from error
+
+    return _construir_respuesta_alineacion(liga_id, club_id, selecciones)
+
+
+def _construir_respuesta_alineacion(
+    liga_id: int, club_id: int, selecciones: list[SeleccionLiga]
+) -> dict:
+    titulares = []
+    suplentes = []
+    for seleccion in selecciones:
+        item = {
+            "jugador_id": seleccion.jugador_id,
+            "nombre_jugador": seleccion.jugador.nombre_jugador,
+            "id_comportamiento": seleccion.id_comportamiento,
+        }
+        if seleccion.es_titular:
+            titulares.append(item)
+        else:
+            suplentes.append(item)
+
+    return {
+        "liga_id": liga_id,
+        "club_id": club_id,
+        "titulares": titulares,
+        "suplentes": suplentes,
+    }
