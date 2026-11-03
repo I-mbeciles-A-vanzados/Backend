@@ -326,8 +326,9 @@ def test_el_estado_esta_disponible_en_el_registro_durante_la_ejecucion(
     asyncio.run(director.jugar())
 
     assert len(estados_durante_tick) == 1
-    assert estados_durante_tick[0] is estado_partido
-    assert estados_durante_tick[0].jugador(1).id_jugador == 1
+    assert estados_durante_tick[0] is director
+    assert estados_durante_tick[0].estado is estado_partido
+    assert estados_durante_tick[0].estado.jugador(1).id_jugador == 1
     assert obtener(estado_partido.partido_id) is None
 
 
