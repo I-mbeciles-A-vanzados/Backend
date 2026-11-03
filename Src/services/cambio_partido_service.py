@@ -139,7 +139,9 @@ def guardar_cambios_aplicados(
         for cambio in cambios:
             titular = _obtener_seleccion(db, partido_id, cambio["sale"])
             suplente = _obtener_seleccion(db, partido_id, cambio["entra"])
-            suplente.id_comportamiento = titular.id_comportamiento
+            suplente.id_comportamiento = cambio.get(
+                "id_comportamiento", titular.id_comportamiento
+            )
             titular.id_comportamiento = None
             titular.es_titular = False
             suplente.es_titular = True
