@@ -240,7 +240,9 @@ def test_entretiempo_notifica_aplica_cambios_y_espera_sin_avanzar_ticks(
 
     broadcast.assert_awaited_once_with(
         director._estado.partido_id,
-        {"evento": "entretiempo", "cambios": [{"sale": 101, "entra": 103}]},
+        {"evento": "entretiempo", "cambios": [{"sale": 101, "entra": 103, "club_id": 10,
+            "sale_dorsal": None, "sale_nombre": None,
+            "entra_dorsal": None, "entra_nombre": None}]},
     )
     sleep.assert_awaited_once_with(
         modulo.DURACION_ENTRETIEMPO_SEGUNDOS
