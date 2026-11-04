@@ -1,3 +1,5 @@
+import logging
+from ..config.bd import SessionLocal
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy import func, select, update
@@ -9,6 +11,7 @@ from ..models.partido import Partido
 from ..models.ligas import ClubesEnLiga, EstadoLiga, Liga, SeleccionLiga
 from ..schemas.liga_schemas import CrearLigaRequest, UnirseLigaRequest
 
+logger = logging.getLogger(__name__)
 
 class DatosLigaInvalidosError(Exception):
     pass
@@ -591,3 +594,28 @@ def iniciar_liga(
         db.rollback()
         raise
    
+
+def generar_fixture_tras_inicio(liga_id: int) -> None:
+    """Genera el calendario sin ejecutar los partidos."""
+    try:
+        with SessionLocal() as db:
+            resultado = generar_fixture(liga_id, db)
+
+        logger.info(
+            "Fixture generado para la liga %s: %s partidos y %s fechas",
+            liga_id,
+            resultado["total_partidos"],
+            resultado["total_fechas"],
+        )
+
+    except FixtureYaGeneradoError:
+        logger.info(
+            "El fixture de la liga %s ya estaba generado",
+            liga_id,
+        )
+
+    except Exception:
+        logger.exception(
+            "No se pudo generar el fixture de la liga %s",
+            liga_id,
+        )
