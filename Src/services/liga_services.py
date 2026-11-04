@@ -8,7 +8,6 @@ from ..models.partido import Partido
 from ..models.ligas import ClubesEnLiga, EstadoLiga, Liga, SeleccionLiga
 from ..schemas.liga_schemas import CrearLigaRequest, UnirseLigaRequest
 
-
 class DatosLigaInvalidosError(Exception):
     pass
 
@@ -499,4 +498,34 @@ def abandonar_liga(liga_id: int, club_id: int, usuario_id: int, db: Session):
     except SQLAlchemyError as error:
         db.rollback()
         raise DatosLigaInvalidosError("No se pudo abandonar la liga") from error
+    
+def obtener_clubes_de_liga(liga_id: int, db: Session) -> dict:
+    # Verificar que la liga exista.
+    liga = db.get(Liga, liga_id)
+
+    if liga is None:
+        raise LigaNoExisteError("La liga no existe")
+
+    # Obtener los clubes inscriptos en la liga.
+    clubes = (
+        db.query(Club)
+        .join(
+            ClubesEnLiga,
+            ClubesEnLiga.club_id == Club.id,
+        )
+        .filter(ClubesEnLiga.liga_id == liga_id)
+        .order_by(Club.id.asc())
+        .all()
+    )
+
+    return {
+        "clubes_liga": [
+            {
+                "id": club.id,
+                "nombre": club.nombre_club,
+                "avatar": club.avatar,
+            }
+            for club in clubes
+        ]
+    }
    

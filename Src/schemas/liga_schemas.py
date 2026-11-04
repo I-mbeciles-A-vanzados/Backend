@@ -37,6 +37,13 @@ class LigaResponse(BaseModel):
     creador_id: int
     estado: str
 
+class ClubEnLigaResponse(BaseModel):
+    id: int
+    nombre: str
+    avatar: str
+
+class ClubesLigaResponse(BaseModel):
+    clubes_liga: list[ClubEnLigaResponse]
 class PartidoFixtureResponse(BaseModel):
     partido_id: int
     club_creador_id: int
