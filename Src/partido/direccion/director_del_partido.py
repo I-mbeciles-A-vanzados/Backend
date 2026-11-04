@@ -25,6 +25,10 @@ from ..engine.motor_de_juego import Gol, MotorDeJuego
 from ..cerebro.percepcion import constantes_de, percepcion_de
 from ..cerebro.cerebro_jugador import CerebroLocal
 from ..modelos.estado_partido import EstadoPartido
+from ..partidos_activos import (
+    eliminar as eliminar_partido_activo,
+    registrar as registrar_partido_activo,
+)
 
 from ...ws.websocket_partido_mensajes import (
     crear_mensaje_gol,
@@ -134,6 +138,11 @@ class DirectorDelPartido:
 
         self._iniciado = False
 
+    @property
+    def estado(self) -> EstadoPartido:
+        """Devuelve el estado del partido en ejecución."""
+        return self._estado
+
     # ------------------------------------------------------------------
     # API pública
     # ------------------------------------------------------------------
@@ -144,6 +153,7 @@ class DirectorDelPartido:
         try:
             await self._jugar()
         finally:
+            eliminar_partido_activo(self._estado.partido_id)
             if partidos_activos.get(self._estado.partido_id) is self:
                 partidos_activos.pop(self._estado.partido_id)
 
@@ -160,6 +170,7 @@ class DirectorDelPartido:
             raise ValueError("el partido ya empezó")
 
         self._iniciado = True
+        registrar_partido_activo(self._estado.partido_id, self)
 
         # 1. Notificar el inicio del partido.
         mensaje_inicio = crear_mensaje_inicio_partido(
