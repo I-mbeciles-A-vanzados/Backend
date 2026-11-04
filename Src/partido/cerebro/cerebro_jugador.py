@@ -3,15 +3,9 @@ from Src.partido.cerebro.contexto_ejecucion import (
     INTENCION_POR_DEFECTO,
 )
 
-from .comportamiento.primitivas import PRIMITIVAS
-
-from .comportamiento.cargador import (
-    ComportamientoCargado,
-    cargar_comportamiento,
-)
+from ..modelos.jugador_en_partido import JugadorEnPartido
 
 from .comportamiento.errores_de_comportamiento import (
-    ErrorDeCargaDeComportamiento,
     ErrorDeEjecucionDeComportamiento,
 )
 
@@ -19,41 +13,17 @@ from .comportamiento.errores_de_comportamiento import (
 class CerebroLocal:
 
     def __init__(self):
-        self._cache: dict[int, ComportamientoCargado] = {}
         self.incidentes = []
-
-    def _obtener_comportamiento(
-        self,
-        id_comportamiento: int,
-    ) -> ComportamientoCargado:
-
-        # Si ya está cargado, reutilizamos la función.
-        if id_comportamiento in self._cache:
-            return self._cache[id_comportamiento]
-
-        # El cargador consulta la BD y obtiene el nombre y el código.
-        cargado = cargar_comportamiento(
-            id_comportamiento,
-            PRIMITIVAS,
-        )
-
-        # Guardamos únicamente los comportamientos cargados correctamente.
-        self._cache[id_comportamiento] = cargado
-
-        return cargado
 
     def decidir(
         self,
-        id_jugador: int,
-        id_comportamiento: int,
+        jugador: JugadorEnPartido,
         percepcion: dict,
         constantes: dict,
     ):
 
         try:
-            comportamiento = self._obtener_comportamiento(
-                id_comportamiento
-            )
+            comportamiento = jugador.comportamiento_cargado
 
             contexto = ContextoDeEjecucion(
                 percepcion,
@@ -62,14 +32,11 @@ class CerebroLocal:
 
             return comportamiento.ejecutar(contexto)
 
-        except (
-            ErrorDeCargaDeComportamiento,
-            ErrorDeEjecucionDeComportamiento,
-        ) as error:
+        except ErrorDeEjecucionDeComportamiento as error:
 
             self.incidentes.append({
-                "id_jugador": id_jugador,
-                "id_comportamiento": id_comportamiento,
+                "id_jugador": jugador.id_jugador,
+                "id_comportamiento": jugador.id_comportamiento,
                 "error": str(error),
             })
 

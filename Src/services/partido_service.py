@@ -12,6 +12,11 @@ from ..schemas.partido_schemas import (
 )
 
 from ..partido.cerebro.cerebro_jugador import CerebroLocal
+from ..partido.cerebro.comportamiento.cargador import (
+    ErrorDeCargaDeComportamiento,
+    cargar_comportamiento,
+)
+from ..partido.cerebro.comportamiento.primitivas import PRIMITIVAS
 from ..partido.direccion.director_del_partido import DirectorDelPartido
 from ..partido.engine.motor_de_juego import MotorDeJuego
 from ..partido.modelos.cancha import Cancha
@@ -36,6 +41,10 @@ class AmistosoNoDisponibleError(Exception):
 
 
 class AccesoAmistosoDenegadoError(Exception):
+    pass
+
+
+class ErrorDeCargaEnPartidoError(Exception):
     pass
 
 
@@ -303,11 +312,19 @@ def unirse_amistoso(
                 )
             )
 
-        db.commit()
-        db.refresh(partido)
+        db.flush()
+
+        director = _crear_director(partido, db)
 
     except AmistosoNoDisponibleError:
         raise
+
+    except ErrorDeCargaDeComportamiento as error:
+        db.rollback()
+
+        raise ErrorDeCargaEnPartidoError(
+            "No se pudo cargar uno de los comportamientos del partido"
+        ) from error
 
     except SQLAlchemyError as error:
         db.rollback()
@@ -316,7 +333,10 @@ def unirse_amistoso(
             "No se pudo guardar la selección del amistoso"
         ) from error
 
-    return _crear_director(partido, db)
+    db.commit()
+    db.refresh(partido)
+
+    return director
 
 
 def _validar_seleccion(
@@ -398,11 +418,11 @@ def _crear_director(
     db: Session,
 ) -> DirectorDelPartido:
     """
-    Construye el estado del partido y prepara las asignaciones
-    de comportamientos de los titulares.
+    Construye el estado del partido y carga los comportamientos
+    de los titulares en cada JugadorEnPartido.
 
-    El director recibe los IDs de los comportamientos.
-    CerebroLocal se encarga de cargarlos y ejecutarlos.
+    El director obtiene los comportamientos directamente desde
+    los jugadores; no mantiene una asignación separada.
     """
 
     selecciones = (
@@ -426,10 +446,6 @@ def _crear_director(
             .all()
         )
     }
-
-    # Diccionario:
-    # ID del jugador -> ID del comportamiento asignado.
-    asignaciones: dict[int, int] = {}
 
     equipos = []
 
@@ -473,14 +489,15 @@ def _crear_director(
                     25,
                 )
 
-                # Guardamos únicamente el ID del comportamiento.
-                asignaciones[jugador.id] = (
-                    seleccion.id_comportamiento
+                comportamiento_cargado = cargar_comportamiento(
+                    seleccion.id_comportamiento,
+                    PRIMITIVAS,
                 )
 
             else:
                 # Los suplentes no participan en la ejecución actual.
                 posicion_inicial = (0, 0)
+                comportamiento_cargado = None
 
             en_partido.append(
                 JugadorEnPartido(
@@ -495,6 +512,7 @@ def _crear_director(
                     posicion_inicial=posicion_inicial,
                     es_titular=seleccion.es_titular,
                     id_comportamiento=seleccion.id_comportamiento,
+                    comportamiento_cargado=comportamiento_cargado,
                     dorsal=jugador.dorsal,
                     nombre_jugador=jugador.nombre_jugador,
                 )
@@ -538,5 +556,4 @@ def _crear_director(
         total_ticks_partido=600,
         posicion_pelota_saque=Cancha.mediocampo,
         posiciones_jugadores_saque=posiciones_saque,
-        comportamientos_asignados=asignaciones,
     )

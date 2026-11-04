@@ -4,8 +4,8 @@ from argon2 import PasswordHasher
 
 from types import SimpleNamespace
 
-from Src.models.comportamiento import Comportamiento
 from Src.models.usuario import Usuario
+from Src.models.comportamiento import Comportamiento
 from Src.schemas.usuario_schemas import RegistroUsuario, LoginUsuario
 from Src.services.usuario_services import (
     DatosUsuarioInvalidosError,
@@ -15,7 +15,6 @@ from Src.services.usuario_services import (
     login_usuario,
     obtener_comportamientos_disponibles,
 )
-
 
 @pytest.fixture
 def usuario_registro():

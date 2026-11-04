@@ -21,7 +21,7 @@ from Src.models.comportamiento import Comportamiento
 from Src.models.jugador import Jugador
 from Src.models.ligas import ClubesEnLiga, Liga, SeleccionLiga
 from Src.models.usuario import Usuario
-
+from Src.models.partido import Partido
 
 @pytest.fixture(autouse=True)
 def limpiar_datos():
@@ -49,6 +49,7 @@ def limpiar_datos():
     # Teardown posterior al test
     db = SessionLocal()
     try:
+        db.query(Partido).delete()
         db.query(SeleccionLiga).delete()
         db.query(ClubesEnLiga).delete()
         db.query(Liga).delete()

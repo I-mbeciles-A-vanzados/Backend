@@ -14,6 +14,8 @@ class Partido(Base):
     club_invitado_id = Column(Integer, ForeignKey("clubes.id"), nullable=False,)
     club_creador = relationship("Club", foreign_keys=[club_creador_id])
     club_invitado = relationship("Club", foreign_keys=[club_invitado_id])
+    liga_id = Column(Integer, ForeignKey("ligas.id"), nullable=True)
+    numero_fecha = Column(Integer, nullable=True)
 
 
 class SeleccionPartido(Base):
