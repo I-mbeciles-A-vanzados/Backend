@@ -5,7 +5,7 @@ import pytest
 
 from Src.models.comportamiento import Comportamiento
 from Src.models.jugador import Jugador
-from Src.models.ligas import ClubesEnLiga
+from Src.models.ligas import ClubesEnLiga, SeleccionLiga
 from Src.services.comportamiento_service import (
     crear_comportamiento,
     eliminar_comportamiento,
@@ -54,6 +54,7 @@ def configurar_db_eliminacion(
     )
 
     query_seleccion = MagicMock()
+    query_seleccion_liga = MagicMock()
 
     def obtener_query(modelo):
         if modelo == Comportamiento:
@@ -65,9 +66,17 @@ def configurar_db_eliminacion(
         if modelo == SeleccionPartido:
             return query_seleccion
 
+        if modelo == SeleccionLiga:
+            return query_seleccion_liga
+
     db.query.side_effect = obtener_query
 
-    return query_comportamiento, query_partido, query_seleccion
+    return (
+        query_comportamiento,
+        query_partido,
+        query_seleccion,
+        query_seleccion_liga,
+    )
 
 @patch("Src.services.comportamiento_service.ValidadorComportamiento")
 def test_crear_comportamiento_guarda_correctamente(
@@ -153,7 +162,7 @@ def test_eliminar_comportamiento_elimina_correctamente(db):
     )
     comportamiento.id = 10
 
-    _, _, query_seleccion = configurar_db_eliminacion(
+    _, _, query_seleccion, _ = configurar_db_eliminacion(
         db,
         comportamiento=comportamiento,
     )
@@ -251,7 +260,7 @@ def test_eliminar_comportamiento_desasigna_jugadores(db):
     )
     comportamiento.id = 10
 
-    _, _, query_seleccion = configurar_db_eliminacion(
+    _, _, query_seleccion, query_seleccion_liga = configurar_db_eliminacion(
         db,
         comportamiento=comportamiento,
     )
@@ -270,6 +279,11 @@ def test_eliminar_comportamiento_desasigna_jugadores(db):
         synchronize_session=False,
     )
 
+    query_seleccion_liga.filter.return_value.update.assert_called_once_with(
+        {SeleccionLiga.id_comportamiento: None},
+        synchronize_session=False,
+    )
+
     db.delete.assert_called_once_with(comportamiento)
     db.commit.assert_called_once_with()
 
@@ -282,7 +296,7 @@ def test_eliminar_comportamiento_sin_asignaciones(db):
     )
     comportamiento.id = 10
 
-    _, _, query_seleccion = configurar_db_eliminacion(
+    _, _, query_seleccion, query_seleccion_liga = configurar_db_eliminacion(
         db,
         comportamiento=comportamiento,
     )
@@ -290,6 +304,7 @@ def test_eliminar_comportamiento_sin_asignaciones(db):
     eliminar_comportamiento(10, 7, db)
 
     query_seleccion.filter.return_value.update.assert_called_once()
+    query_seleccion_liga.filter.return_value.update.assert_called_once()
 
     db.delete.assert_called_once_with(comportamiento)
     db.commit.assert_called_once_with()
