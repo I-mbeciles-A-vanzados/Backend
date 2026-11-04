@@ -318,13 +318,7 @@ class DirectorDelPartido:
             self._estado.partido_id,
             {
                 "evento": "entretiempo",
-                "cambios": [
-                    {
-                        "sale": cambio["sale"],
-                        "entra": cambio["entra"],
-                    }
-                    for cambio in cambios
-                ],
+                "cambios": cambios,
             },
         )
 
@@ -394,7 +388,7 @@ class DirectorDelPartido:
     # ------------------------------------------------------------------
 
     def _aplicar_cambios_solicitados(self) -> list[dict]:
-        """Transfiere el comportamiento actual del titular al suplente."""
+        """Aplica cambios y devuelve los datos para anunciarlos al frontend."""
         preparados = []
         cambios = []
         cambios_para_guardar = []
@@ -415,15 +409,20 @@ class DirectorDelPartido:
             cambio_publico = {
                 "sale": self._selecciones_por_jugador[sale],
                 "entra": self._selecciones_por_jugador[entra],
+                "club_id": id_club,
+                "sale_dorsal": titular.dorsal,
+                "sale_nombre": titular.nombre_jugador,
+                "entra_dorsal": suplente.dorsal,
+                "entra_nombre": suplente.nombre_jugador,
             }
             cambios.append(cambio_publico)
             cambios_para_guardar.append({
-                **cambio_publico,
+                "sale": cambio_publico["sale"],
+                "entra": cambio_publico["entra"],
                 "id_comportamiento": titular.id_comportamiento,
             })
 
-        # Guardar el comportamiento actual, incluso si cambió durante el juego.
-        # Si falla la BD, todavía no se modificaron los jugadores ni la cola.
+
         if cambios and self._guardar_cambios is not None:
             self._guardar_cambios(cambios_para_guardar)
 
