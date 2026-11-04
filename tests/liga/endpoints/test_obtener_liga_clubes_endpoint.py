@@ -89,18 +89,18 @@ def test_obtener_clubes_de_liga_devuelve_200_y_los_clubes_inscriptos(cliente):
     assert respuesta.json() == {
         "clubes_liga": [
             {
-                "nuevo_club_id": ids_clubes[0],
-                "nuevo_club_nombre": "Club 1",
+                "id": ids_clubes[0],
+                "nombre": "Club 1",
                 "avatar": "club1.png",
             },
             {
-                "nuevo_club_id": ids_clubes[1],
-                "nuevo_club_nombre": "Club 2",
+                "id": ids_clubes[1],
+                "nombre": "Club 2",
                 "avatar": "club2.png",
             },
             {
-                "nuevo_club_id": ids_clubes[2],
-                "nuevo_club_nombre": "Club 3",
+                "id": ids_clubes[2],
+                "nombre": "Club 3",
                 "avatar": "club3.png",
             },
         ]
@@ -142,7 +142,7 @@ def test_obtener_clubes_de_liga_no_devuelve_clubes_de_otra_liga(cliente):
 
     clubes = respuesta.json()["clubes_liga"]
     ids_obtenidos = [
-        club["nuevo_club_id"]
+        club["id"]
         for club in clubes
     ]
 

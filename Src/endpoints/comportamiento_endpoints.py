@@ -7,6 +7,7 @@ from ..config.security import obtener_id_usuario_actual
 from ..schemas.comportamiento_schemas import (
     CrearComportamientoResponse,
     CrearComportamientoRequest,
+    ActualizarComportamiento,
 )
 from ..services.comportamiento_service import (
     ComportamientoInvalidoError,
@@ -16,6 +17,11 @@ from ..services.comportamiento_service import (
     ComportamientoNoExisteError,
     ComportamientoNoEliminableError,
     UsuarioEnPartidoError,
+    ComportamientoNoEditableError,
+    NombreComportamientoDuplicadoError,
+    UsuarioEnPartidoError,
+    DatosComportamientoInvalidosError,
+    actualizar_comportamiento,
 )
 
 router = APIRouter()
@@ -67,4 +73,52 @@ async def eliminar_comportamiento_endpoint(
 
     return {
         "mensaje": "Comportamiento eliminado exitosamente"
+    }
+
+@router.put(
+    "/usuario/comportamientos/{comportamiento_id}",
+    status_code=200,
+)
+def modificar_comportamiento(
+    comportamiento_id: int,
+    datos: ActualizarComportamiento,
+    usuario_id: int = Depends(obtener_id_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    try:
+        comportamiento = actualizar_comportamiento(
+            comportamiento_id=comportamiento_id,
+            usuario_id=usuario_id,
+            datos=datos,
+            db=db,
+        )
+
+    except ComportamientoNoEditableError:
+        raise HTTPException(
+            status_code=403,
+            detail="No puedes editar este comportamiento.",
+        )
+
+    except NombreComportamientoDuplicadoError:
+        raise HTTPException(
+            status_code=409,
+            detail="Ya existe un comportamiento con ese nombre.",
+        )
+
+    except UsuarioEnPartidoError:
+        raise HTTPException(
+            status_code=409,
+            detail="No puedes editar comportamientos mientras estás en un partido.",
+        )
+
+    except DatosComportamientoInvalidosError:
+        raise HTTPException(
+            status_code=400,
+            detail="Los datos o el código del comportamiento son inválidos.",
+        )
+
+    return {
+        "comportamiento_id": comportamiento.id,
+        "nombre": comportamiento.nombre,
+        "codigo": comportamiento.codigo,
     }

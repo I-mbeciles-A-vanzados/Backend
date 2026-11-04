@@ -116,18 +116,18 @@ def test_obtener_clubes_de_liga_devuelve_todos_los_clubes_inscriptos(db):
     assert resultado == {
         "clubes_liga": [
             {
-                "nuevo_club_id": club_1.id,
-                "nuevo_club_nombre": "Club 1",
+                "id": club_1.id,
+                "nombre": "Club 1",
                 "avatar": "club1.png",
             },
             {
-                "nuevo_club_id": club_2.id,
-                "nuevo_club_nombre": "Club 2",
+                "id": club_2.id,
+                "nombre": "Club 2",
                 "avatar": "club2.png",
             },
             {
-                "nuevo_club_id": club_3.id,
-                "nuevo_club_nombre": "Club 3",
+                "id": club_3.id,
+                "nombre": "Club 3",
                 "avatar": "club3.png",
             },
         ]
@@ -156,7 +156,7 @@ def test_obtener_clubes_de_liga_devuelve_solo_clubes_de_la_liga_solicitada(db):
     resultado = obtener_clubes_de_liga(liga_1.id, db)
 
     ids_obtenidos = [
-        club["nuevo_club_id"]
+        club["id"]
         for club in resultado["clubes_liga"]
     ]
 
