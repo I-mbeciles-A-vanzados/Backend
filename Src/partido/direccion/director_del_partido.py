@@ -40,10 +40,6 @@ from ...ws.websocket_manager import websocket_manager
 
 logger = logging.getLogger(__name__)
 
-# Directores de partidos en ejecución en este proceso.
-partidos_activos = {}
-
-
 TIMEOUT_INICIO_PARTIDO_SEGUNDOS = 5
 
 # Tiempo real entre ticks consecutivos de un mismo tiempo.
@@ -154,8 +150,6 @@ class DirectorDelPartido:
             await self._jugar()
         finally:
             eliminar_partido_activo(self._estado.partido_id)
-            if partidos_activos.get(self._estado.partido_id) is self:
-                partidos_activos.pop(self._estado.partido_id)
 
     async def _jugar(self) -> None:
         """

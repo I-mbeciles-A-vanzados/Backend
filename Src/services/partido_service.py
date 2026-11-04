@@ -27,7 +27,6 @@ from ..partido.modelos.jugador_en_partido import (
     Pacss,
 )
 from .cambio_partido_service import guardar_cambios_aplicados
-from ..partido.direccion.director_del_partido import partidos_activos
 
 
 class RequisitosAmistosoNoCumplidosError(Exception):
@@ -573,5 +572,4 @@ def _crear_director(
         },
         guardar_cambios=guardar_cambios,
     )
-    partidos_activos[partido_id] = director
     return director

@@ -6,7 +6,7 @@ from ..models.partido import (
     SeleccionPartido,
 )
 from ..schemas.partido_schemas import SolicitarCambioRequest
-from ..partido.direccion.director_del_partido import partidos_activos
+from ..partido.partidos_activos import obtener as obtener_partido_activo
 
 
 ERROR_JUGADOR_NO_EXISTE = "El jugador en partido no existe"
@@ -106,7 +106,7 @@ def solicitar_cambio(
                 "El jugador indicado no es suplente"
             )
 
-        director = partidos_activos.get(partido_id)
+        director = obtener_partido_activo(partido_id)
         if director is None:
             raise CambioInvalidoError("El partido no está activo")
 
