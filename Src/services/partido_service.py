@@ -1,7 +1,9 @@
 from sqlalchemy import update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
-
+from functools import partial
+from ..config.bd import SessionLocal
+from ..models.ligas import EstadisticasClub, SeleccionLiga
 from ..models.club import Club
 from ..models.comportamiento import Comportamiento
 from ..models.jugador import Jugador
@@ -416,6 +418,8 @@ def _validar_seleccion(
 def _crear_director(
     partido: Partido,
     db: Session,
+    total_ticks_partido: int = 600,
+    al_finalizar = None,
 ) -> DirectorDelPartido:
     """
     Construye el estado del partido y carga los comportamientos
@@ -557,3 +561,185 @@ def _crear_director(
         posicion_pelota_saque=Cancha.mediocampo,
         posiciones_jugadores_saque=posiciones_saque,
     )
+
+
+def preparar_partido_liga(
+    partido: Partido,
+    db: Session,
+    duracion_ticks: int,
+) -> DirectorDelPartido:
+    """
+    Construye el plantel de este encuentro desde la selección
+    registrada por cada club en la liga.
+    """
+    if duracion_ticks <= 0:
+        raise ValueError("La duración del partido debe ser positiva")
+
+    existentes = (
+        db.query(SeleccionPartido)
+        .filter_by(partido_id=partido.id)
+        .count()
+    )
+
+    if existentes:
+        raise ValueError(
+            f"El partido {partido.id} ya tiene selección preparada"
+        )
+
+    for club_id in (
+        partido.club_creador_id,
+        partido.club_invitado_id,
+    ):
+        seleccion = (
+            db.query(SeleccionLiga)
+            .filter_by(
+                liga_id=partido.liga_id,
+                club_id=club_id,
+            )
+            .order_by(SeleccionLiga.id)
+            .all()
+        )
+
+        titulares = sum(j.es_titular for j in seleccion)
+
+        if len(seleccion) != 6 or titulares != 3:
+            raise ValueError(
+                f"El club {club_id} necesita "
+                "3 titulares y 3 suplentes"
+            )
+
+        if len({j.jugador_id for j in seleccion}) != 6:
+            raise ValueError(
+                f"El club {club_id} tiene jugadores repetidos"
+            )
+
+        for jugador in seleccion:
+            db.add(
+                SeleccionPartido(
+                    partido_id=partido.id,
+                    club_id=club_id,
+                    jugador_id=jugador.jugador_id,
+                    es_titular=jugador.es_titular,
+                    id_comportamiento=(
+                        jugador.id_comportamiento
+                        if jugador.es_titular
+                        else None
+                    ),
+                )
+            )
+
+    db.flush()
+
+    return _crear_director(
+        partido,
+        db,
+        total_ticks_partido=duracion_ticks,
+        al_finalizar=partial(
+            guardar_resultado_liga,
+            partido.id,
+        ),
+    )
+
+
+def guardar_resultado_liga(
+    partido_id: int,
+    resultado: dict,
+) -> None:
+    goles_creador = resultado["goles_club_creador"]
+    goles_invitado = resultado["goles_club_invitado"]
+
+    if goles_creador < 0 or goles_invitado < 0:
+        raise ValueError("El marcador no puede ser negativo")
+
+    with SessionLocal() as db:
+        try:
+            # evita sumar estadisticas dos veces
+            actualizacion = db.execute(
+                update(Partido)
+                .where(
+                    Partido.id == partido_id,
+                    Partido.tipo == "LIGA",
+                    Partido.estado == "JUGANDO",
+                )
+                .values(
+                    estado="FINALIZADO",
+                    goles_club_creador=goles_creador,
+                    goles_club_invitado=goles_invitado,
+                )
+                .execution_options(synchronize_session=False)
+            )
+
+            partido = db.get(Partido, partido_id)
+
+            if partido is None:
+                raise ValueError("El partido no existe")
+
+            db.refresh(partido)
+
+            if actualizacion.rowcount != 1:
+                if (
+                    partido.estado == "FINALIZADO"
+                    and partido.goles_club_creador == goles_creador
+                    and partido.goles_club_invitado == goles_invitado
+                ):
+                    db.rollback()
+                    return
+
+                raise ValueError(
+                    "El partido no permite registrar ese resultado"
+                )
+
+            for club_id, favor, contra in (
+                (
+                    partido.club_creador_id,
+                    goles_creador,
+                    goles_invitado,
+                ),
+                (
+                    partido.club_invitado_id,
+                    goles_invitado,
+                    goles_creador,
+                ),
+            ):
+                victoria = int(favor > contra)
+                empate = int(favor == contra)
+                derrota = int(favor < contra)
+                puntos = 3 * victoria + 2 * empate
+
+                estadisticas = db.execute(
+                    update(EstadisticasClub)
+                    .where(
+                        EstadisticasClub.liga_id == partido.liga_id,
+                        EstadisticasClub.club_id == club_id,
+                    )
+                    .values(
+                        partidos_jugados=(
+                            EstadisticasClub.partidos_jugados + 1
+                        ),
+                        victorias=EstadisticasClub.victorias + victoria,
+                        empates=EstadisticasClub.empates + empate,
+                        derrotas=EstadisticasClub.derrotas + derrota,
+                        puntos=EstadisticasClub.puntos + puntos,
+                        goles_a_favor=(
+                            EstadisticasClub.goles_a_favor + favor
+                        ),
+                        goles_en_contra=(
+                            EstadisticasClub.goles_en_contra + contra
+                        ),
+                        diferencia_gol=(
+                            EstadisticasClub.diferencia_gol
+                            + favor - contra
+                        ),
+                    )
+                )
+
+                if estadisticas.rowcount != 1:
+                    raise ValueError(
+                        f"Faltan estadísticas para el club {club_id}"
+                    )
+
+            db.commit()
+
+        except Exception:
+            db.rollback()
+            raise
