@@ -1,6 +1,7 @@
 from sqlalchemy.orm import Session
 
 from ..models.comportamiento import Comportamiento
+from ..models.ligas import SeleccionLiga
 from ..models.partido import Partido, SeleccionPartido
 from ..schemas.comportamiento_schemas import CrearComportamientoRequest
 from ..partido.cerebro.comportamiento.validar_comportamiento import (
@@ -111,6 +112,12 @@ def eliminar_comportamiento(
         SeleccionPartido.id_comportamiento == comportamiento_id
     ).update(
         {SeleccionPartido.id_comportamiento: None},
+        synchronize_session=False,
+    )
+    db.query(SeleccionLiga).filter(
+        SeleccionLiga.id_comportamiento == comportamiento_id
+    ).update(
+        {SeleccionLiga.id_comportamiento: None},
         synchronize_session=False,
     )
 
