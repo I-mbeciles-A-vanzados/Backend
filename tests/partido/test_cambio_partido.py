@@ -35,7 +35,7 @@ from Src.ws.websocket_partido_mensajes import (
         crear_mensaje_tick,
     )
 
-from Src.partido.direccion.director_del_partido import partidos_activos
+from Src.partido.partidos_activos import eliminar, obtener, registrar
 from Src.partido.direccion.director_del_partido import DirectorDelPartido
 from Src.partido.direccion import director_del_partido as modulo
 from Src.partido.modelos.jugador_en_partido import JugadorEnPartido, Pacss
@@ -165,7 +165,7 @@ def entorno(monkeypatch):
         selecciones_por_jugador={1: 123, 2: 456, 3: 789},
         guardar_cambios=guardar,
     )
-    monkeypatch.setitem(partidos_activos, 100, director)
+    registrar(100, director)
     monkeypatch.setattr(modulo, "DURACION_ENTRETIEMPO_SEGUNDOS", 0)
     monkeypatch.setattr(modulo.websocket_manager, "broadcast_a_partido", AsyncMock())
 
@@ -181,10 +181,12 @@ def entorno(monkeypatch):
         obtener_id_usuario_actual
     ] = lambda: 1
 
-    with TestClient(app) as cliente:
-        yield cliente, sesiones
-
-    engine.dispose()
+    try:
+        with TestClient(app) as cliente:
+            yield cliente, sesiones
+    finally:
+        eliminar(100)
+        engine.dispose()
 
 
 def test_solicitud_queda_en_memoria_sin_aplicar(entorno):
@@ -202,7 +204,7 @@ def test_solicitud_queda_en_memoria_sin_aplicar(entorno):
         assert db.get(SeleccionPartido, 123).es_titular
         assert not db.get(SeleccionPartido, 456).es_titular
 
-    assert partidos_activos[100]._cambios_pendientes[10] == (1, 2)
+    assert obtener(100)._cambios_pendientes[10] == (1, 2)
 
 
 
@@ -252,7 +254,7 @@ def test_datos_invalidos_devuelven_400(entorno, body):
 
     assert respuesta.status_code == 400
 
-    assert partidos_activos[100]._cambios_pendientes[10] is None
+    assert obtener(100)._cambios_pendientes[10] is None
 
 
 def test_entretiempo_aplica_y_no_repite(entorno):
@@ -262,7 +264,7 @@ def test_entretiempo_aplica_y_no_repite(entorno):
         json={"titular": 123, "suplente": 456},
     )
     assert respuesta.status_code == 202, respuesta.text
-    director = partidos_activos[100]
+    director = obtener(100)
 
     async def ejecutar():
         await director.entretiempo(1)
@@ -285,7 +287,7 @@ def test_entretiempo_aplica_y_no_repite(entorno):
 
 
 def test_entretiempo_sin_cambios_publica_lista_vacia(entorno):
-    asyncio.run(partidos_activos[100].entretiempo(1))
+    asyncio.run(obtener(100).entretiempo(1))
     modulo.websocket_manager.broadcast_a_partido.assert_awaited_once_with(
         100, {"evento": "entretiempo", "cambios": []}
     )
@@ -296,11 +298,11 @@ def test_nuevo_cambio_usa_los_roles_actualizados(entorno):
     assert cliente.put(
         "/partidos/100/cambio", json={"titular": 123, "suplente": 456}
     ).status_code == 202
-    asyncio.run(partidos_activos[100].entretiempo(1))
+    asyncio.run(obtener(100).entretiempo(1))
     assert cliente.put(
         "/partidos/100/cambio", json={"titular": 456, "suplente": 123}
     ).status_code == 202
-    assert partidos_activos[100]._cambios_pendientes[10] == (2, 1)
+    assert obtener(100)._cambios_pendientes[10] == (2, 1)
 
 
 def test_ids_del_mensaje_inicial_permiten_solicitar_y_aplicar_el_cambio(
@@ -340,8 +342,13 @@ def test_ids_del_mensaje_inicial_permiten_solicitar_y_aplicar_el_cambio(
 
     monkeypatch.setattr(partido_service, "cargar_comportamiento", Mock(return_value=Mock()))
     monkeypatch.setattr(partido_service, "SessionLocal", sesiones)
+    director_anterior = obtener(100)
     with sesiones() as db:
         director = partido_service._crear_director(db.get(Partido, 100), db)
+
+    # Construir un director no debe reemplazar al partido que está activo.
+    assert obtener(100) is director_anterior
+    registrar(100, director)
 
     mensaje = crear_mensaje_inicio_partido(director._estado)
     jugadores_publicados = [
@@ -402,7 +409,7 @@ def test_ids_de_jugador_no_reemplazan_ids_de_seleccion(entorno):
     )
     assert respuesta.status_code == 404
     assert respuesta.json() == {"detail": ERROR_JUGADOR_NO_EXISTE}
-    assert partidos_activos[100]._cambios_pendientes[10] is None
+    assert obtener(100)._cambios_pendientes[10] is None
 
 
 def test_persiste_el_comportamiento_actual_al_aplicar_la_sustitucion(entorno):
@@ -412,7 +419,7 @@ def test_persiste_el_comportamiento_actual_al_aplicar_la_sustitucion(entorno):
             id=88, id_usuario=1, nombre="Nuevo", codigo="def comportamiento():\n    pass\n",
         ))
         db.commit()
-    director = partidos_activos[100]
+    director = obtener(100)
     titular = director._estado.equipos[0].jugador(1)
     nuevo = Mock()
     titular.cambiar_comportamiento(88, nuevo)
