@@ -146,7 +146,9 @@ def test_suplente_ejecuta_el_ultimo_comportamiento_del_titular(
         if llamada.args[1].get("evento") == "entretiempo"
     ]
     assert entretiempos == [
-        {"evento": "entretiempo", "cambios": [{"sale": 123, "entra": 456}]},
+        {"evento": "entretiempo", "cambios": [{"sale": 123, "entra": 456, "club_id": 1,
+            "sale_dorsal": 1, "sale_nombre": "Jugador 1",
+            "entra_dorsal": 4, "entra_nombre": "Jugador 4"}]},
     ]
 
 

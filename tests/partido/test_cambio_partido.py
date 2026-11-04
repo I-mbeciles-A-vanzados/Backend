@@ -139,8 +139,8 @@ def entorno(monkeypatch):
         db.commit()
 
     jugadores = [
-        JugadorEnPartido(1, Pacss(60, 60, 60, 60, 60), (10, 25), True, 7, comportamiento_cargado=Mock()),
-        JugadorEnPartido(2, Pacss(60, 60, 60, 60, 60), (0, 0), False),
+        JugadorEnPartido(1, Pacss(60, 60, 60, 60, 60), (10, 25), True, 7, comportamiento_cargado=Mock(), dorsal=1, nombre_jugador="Jugador 1"),
+        JugadorEnPartido(2, Pacss(60, 60, 60, 60, 60), (0, 0), False, dorsal=2, nombre_jugador="Jugador 2"),
         JugadorEnPartido(3, Pacss(60, 60, 60, 60, 60), (0, 0), False),
     ]
     equipos = []
@@ -270,7 +270,9 @@ def test_entretiempo_aplica_y_no_repite(entorno):
 
     asyncio.run(ejecutar())
     modulo.websocket_manager.broadcast_a_partido.assert_awaited_once_with(
-        100, {"evento": "entretiempo", "cambios": [{"sale": 123, "entra": 456}]}
+        100, {"evento": "entretiempo", "cambios": [{"sale": 123, "entra": 456, "club_id": 10,
+            "sale_dorsal": 1, "sale_nombre": "Jugador 1",
+            "entra_dorsal": 2, "entra_nombre": "Jugador 2"}]}
     )
     with sesiones() as db:
         sale = db.get(SeleccionPartido, 123)
@@ -380,7 +382,9 @@ def test_ids_del_mensaje_inicial_permiten_solicitar_y_aplicar_el_cambio(
     asyncio.run(director.entretiempo(1))
     modulo.websocket_manager.broadcast_a_partido.assert_awaited_once_with(
         100,
-        {"evento": "entretiempo", "cambios": [{"sale": 123, "entra": 456}]},
+        {"evento": "entretiempo", "cambios": [{"sale": 123, "entra": 456, "club_id": 10,
+            "sale_dorsal": 1, "sale_nombre": "Jugador 1",
+            "entra_dorsal": 2, "entra_nombre": "Jugador 2"}]},
     )
     with sesiones() as db:
         assert db.get(SeleccionPartido, 123).es_titular is False
