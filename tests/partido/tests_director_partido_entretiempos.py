@@ -15,14 +15,29 @@ from Src.partido.direccion.director_del_partido import DirectorDelPartido
 
 
 class JugadorFalso:
-    def __init__(self, id_jugador: int, es_titular: bool):
+    def __init__(
+        self,
+        id_jugador: int,
+        es_titular: bool,
+        id_comportamiento: int | None = None,
+        comportamiento_cargado=None,
+    ):
         self.id_jugador = id_jugador
         self.es_titular = es_titular
+        self.id_comportamiento = id_comportamiento
+        self.comportamiento_cargado = comportamiento_cargado
+
+    def cambiar_comportamiento(
+        self, id_comportamiento: int | None, comportamiento_cargado
+    ):
+        self.id_comportamiento = id_comportamiento
+        self.comportamiento_cargado = comportamiento_cargado
 
 
 class EquipoFalso:
     def __init__(self, club_id: int, jugadores: list[JugadorFalso]):
         self.club_id = club_id
+        self.id_club = club_id
         self.jugadores = jugadores
 
     @property
@@ -40,8 +55,8 @@ class EstadoFalso:
             EquipoFalso(
                 10,
                 [
-                    JugadorFalso(101, True),
-                    JugadorFalso(102, True),
+                    JugadorFalso(101, True, 1001, Mock()),
+                    JugadorFalso(102, True, 1002, Mock()),
                     JugadorFalso(103, False),
                     JugadorFalso(104, False),
                 ],
@@ -49,8 +64,8 @@ class EstadoFalso:
             EquipoFalso(
                 20,
                 [
-                    JugadorFalso(201, True),
-                    JugadorFalso(202, True),
+                    JugadorFalso(201, True, 2001, Mock()),
+                    JugadorFalso(202, True, 2002, Mock()),
                     JugadorFalso(203, False),
                     JugadorFalso(204, False),
                 ],
@@ -71,12 +86,6 @@ class EstadoFalso:
 
 def crear_director(total_ticks: int = 8) -> DirectorDelPartido:
     estado = EstadoFalso()
-    comportamientos = {
-        101: 1001,
-        102: 1002,
-        201: 2001,
-        202: 2002,
-    }
     posiciones_saque = {
         jugador.id_jugador: (0, 0)
         for equipo in estado.equipos
@@ -90,7 +99,6 @@ def crear_director(total_ticks: int = 8) -> DirectorDelPartido:
         total_ticks_partido=total_ticks,
         posicion_pelota_saque=(0, 0),
         posiciones_jugadores_saque=posiciones_saque,
-        comportamientos_asignados=comportamientos,
     )
 
 
@@ -182,8 +190,10 @@ def test_aplicar_cambios_intercambia_titularidad_y_transfiere_comportamiento():
 
     assert titular_que_sale.es_titular is False
     assert suplente_que_entra.es_titular is True
-    assert 101 not in director._comportamientos_asignados
-    assert director._comportamientos_asignados[103] == 1001
+    assert titular_que_sale.id_comportamiento is None
+    assert titular_que_sale.comportamiento_cargado is None
+    assert suplente_que_entra.id_comportamiento == 1001
+    assert suplente_que_entra.comportamiento_cargado is not None
 
 
 def test_aplicar_cambios_limpia_solicitudes_sin_eliminar_claves():
@@ -201,13 +211,17 @@ def test_aplicar_cambios_limpia_solicitudes_sin_eliminar_claves():
 
 def test_aplicar_cambios_sin_solicitudes_no_modifica_jugadores():
     director = crear_director()
-    comportamientos_antes = director._comportamientos_asignados.copy()
+    jugador_101_antes = buscar_jugador(director, 10, 101)
+    jugador_103_antes = buscar_jugador(director, 10, 103)
 
     director._aplicar_cambios_solicitados()
 
     assert buscar_jugador(director, 10, 101).es_titular is True
     assert buscar_jugador(director, 10, 103).es_titular is False
-    assert director._comportamientos_asignados == comportamientos_antes
+    assert jugador_101_antes.id_comportamiento == 1001
+    assert jugador_101_antes.comportamiento_cargado is not None
+    assert jugador_103_antes.id_comportamiento is None
+    assert jugador_103_antes.comportamiento_cargado is None
     assert director._cambios_pendientes == {10: None, 20: None}
 
 

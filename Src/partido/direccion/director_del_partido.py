@@ -9,8 +9,7 @@ Colaboradores:
         EstadoPartido. Usa equipos, sumar_gol, reposicionar y avanzar_tick.
     cerebro:
         CerebroLocal.decidir(
-            id_jugador,
-            id_comportamiento,
+            jugador,
             percepcion,
             constantes,
         ) -> Intencion
@@ -25,6 +24,10 @@ from ..engine.motor_de_juego import Gol, MotorDeJuego
 from ..cerebro.percepcion import constantes_de, percepcion_de
 from ..cerebro.cerebro_jugador import CerebroLocal
 from ..modelos.estado_partido import EstadoPartido
+from ..partidos_activos import (
+    eliminar as eliminar_partido_activo,
+    registrar as registrar_partido_activo,
+)
 
 from ...ws.websocket_partido_mensajes import (
     crear_mensaje_gol,
@@ -55,7 +58,6 @@ class DirectorDelPartido:
         total_ticks_partido: int,
         posicion_pelota_saque,
         posiciones_jugadores_saque: Mapping[int, object],
-        comportamientos_asignados: Mapping[int, int],
     ):
         """
         posicion_pelota_saque:
@@ -64,15 +66,10 @@ class DirectorDelPartido:
         posiciones_jugadores_saque:
             Posiciones de los jugadores después de un gol.
 
-        comportamientos_asignados:
-            Diccionario que relaciona cada titular con su
-            comportamiento asignado.
-
         PRE:
             posiciones_jugadores_saque contiene una posición para
             cada titular.
-            comportamientos_asignados contiene un comportamiento
-            para cada titular.
+            Cada titular en el estado tiene un comportamiento cargado.
 
         POST:
             El director queda preparado para orquestar el partido.
@@ -94,13 +91,16 @@ class DirectorDelPartido:
                 f"{sorted(faltan_posiciones)}"
             )
 
-        faltan_comportamientos = (
-            ids_titulares - set(comportamientos_asignados)
-        )
-        if faltan_comportamientos:
+        titulares_sin_comportamiento = [
+            jugador.id_jugador
+            for equipo in estado.equipos
+            for jugador in equipo.titulares
+            if jugador.comportamiento_cargado is None
+        ]
+        if titulares_sin_comportamiento:
             raise ValueError(
-                "Faltan comportamientos asignados para los jugadores: "
-                f"{sorted(faltan_comportamientos)}"
+                "Faltan comportamientos cargados para los jugadores: "
+                f"{sorted(titulares_sin_comportamiento)}"
             )
 
         self._estado = estado
@@ -109,11 +109,6 @@ class DirectorDelPartido:
         self._total_ticks_partido = total_ticks_partido
         self._saque_pelota = posicion_pelota_saque
         self._saque_jugadores = dict(posiciones_jugadores_saque)
-
-        # Relaciona cada titular activo con su comportamiento.
-        self._comportamientos_asignados = dict(
-            comportamientos_asignados
-        )
 
         # Cada club tiene como máximo una sustitución pendiente.
         # El valor es (id_titular, id_suplente) o None.
@@ -125,6 +120,11 @@ class DirectorDelPartido:
         }
 
         self._iniciado = False
+
+    @property
+    def estado(self) -> EstadoPartido:
+        """Devuelve el estado del partido en ejecución."""
+        return self._estado
 
     # ------------------------------------------------------------------
     # API pública
@@ -143,65 +143,72 @@ class DirectorDelPartido:
             raise ValueError("el partido ya empezó")
 
         self._iniciado = True
-
-        # 1. Notificar el inicio del partido.
-        mensaje_inicio = crear_mensaje_inicio_partido(
-            self._estado
+        registrar_partido_activo(
+            self._estado.partido_id,
+            self,
         )
 
-        await asyncio.wait_for(
-            websocket_manager.broadcast_a_partido(
-                self._estado.partido_id,
-                mensaje_inicio,
-            ),
-            timeout=TIMEOUT_INICIO_PARTIDO_SEGUNDOS,
-        )
-
-        # 2. Repartir los ticks entre los cuatro tiempos.
-        # Los ticks sobrantes se distribuyen entre los primeros
-        # tiempos para no perder ni duplicar ninguno.
-        ticks_base = (
-            self._total_ticks_partido // CANTIDAD_TIEMPOS
-        )
-        ticks_sobrantes = (
-            self._total_ticks_partido % CANTIDAD_TIEMPOS
-        )
-
-        ticks_por_tiempo = [
-            ticks_base + (
-                1 if indice < ticks_sobrantes else 0
+        try:
+            # 1. Notificar el inicio del partido.
+            mensaje_inicio = crear_mensaje_inicio_partido(
+                self._estado
             )
-            for indice in range(CANTIDAD_TIEMPOS)
-        ]
 
-        # 3. Ejecutar los cuatro tiempos y sus entretiempos.
-        for indice_tiempo, cantidad_ticks in enumerate(
-            ticks_por_tiempo
-        ):
-            for indice_tick in range(cantidad_ticks):
-                await self.ejecutar_tick()
+            await asyncio.wait_for(
+                websocket_manager.broadcast_a_partido(
+                    self._estado.partido_id,
+                    mensaje_inicio,
+                ),
+                timeout=TIMEOUT_INICIO_PARTIDO_SEGUNDOS,
+            )
 
-                # No esperar después del último tick de cada tiempo.
-                if indice_tick < cantidad_ticks - 1:
-                    await asyncio.sleep(
-                        DURACION_TICK_SEGUNDOS
+            # 2. Repartir los ticks entre los cuatro tiempos.
+            # Los ticks sobrantes se distribuyen entre los primeros
+            # tiempos para no perder ni duplicar ninguno.
+            ticks_base = (
+                self._total_ticks_partido // CANTIDAD_TIEMPOS
+            )
+            ticks_sobrantes = (
+                self._total_ticks_partido % CANTIDAD_TIEMPOS
+            )
+
+            ticks_por_tiempo = [
+                ticks_base + (
+                    1 if indice < ticks_sobrantes else 0
+                )
+                for indice in range(CANTIDAD_TIEMPOS)
+            ]
+
+            # 3. Ejecutar los cuatro tiempos y sus entretiempos.
+            for indice_tiempo, cantidad_ticks in enumerate(
+                ticks_por_tiempo
+            ):
+                for indice_tick in range(cantidad_ticks):
+                    await self.ejecutar_tick()
+
+                    # No esperar después del último tick de cada tiempo.
+                    if indice_tick < cantidad_ticks - 1:
+                        await asyncio.sleep(
+                            DURACION_TICK_SEGUNDOS
+                        )
+
+                # Después de los tiempos 1, 2 y 3 hay un entretiempo.
+                if indice_tiempo < CANTIDAD_TIEMPOS - 1:
+                    await self.entretiempo(
+                        numero_entretiempo=indice_tiempo + 1
                     )
 
-            # Después de los tiempos 1, 2 y 3 hay un entretiempo.
-            if indice_tiempo < CANTIDAD_TIEMPOS - 1:
-                await self.entretiempo(
-                    numero_entretiempo=indice_tiempo + 1
-                )
+            # 4. Notificar la finalización del partido.
+            mensaje_finalizacion = (
+                crear_mensaje_partido_finalizado(self._estado)
+            )
 
-        # 4. Notificar la finalización del partido.
-        mensaje_finalizacion = (
-            crear_mensaje_partido_finalizado(self._estado)
-        )
-
-        await websocket_manager.broadcast_a_partido(
-            self._estado.partido_id,
-            mensaje_finalizacion,
-        )
+            await websocket_manager.broadcast_a_partido(
+                self._estado.partido_id,
+                mensaje_finalizacion,
+            )
+        finally:
+            eliminar_partido_activo(self._estado.partido_id)
 
     def solicitar_cambio_jugadores(
         self,
@@ -311,13 +318,13 @@ class DirectorDelPartido:
 
         # 1. PERCIBIR Y DECIDIR.
         intenciones = {
-            id_jugador: self._cerebro.decidir(
-                id_jugador,
-                self._comportamientos_asignados[id_jugador],
-                percepcion_de(estado, id_jugador),
-                constantes_de(estado, id_jugador),
+            jugador.id_jugador: self._cerebro.decidir(
+                jugador,
+                percepcion_de(estado, jugador.id_jugador),
+                constantes_de(estado, jugador.id_jugador),
             )
-            for id_jugador in self._ids_titulares_de(estado)
+            for equipo in estado.equipos
+            for jugador in equipo.titulares
         }
 
         # 2. RESOLVER.
@@ -396,12 +403,11 @@ class DirectorDelPartido:
             suplente.es_titular = True
 
             # Transferir el comportamiento al nuevo titular.
-            id_comportamiento = (
-                self._comportamientos_asignados.pop(id_titular)
+            suplente.cambiar_comportamiento(
+                titular.id_comportamiento,
+                titular.comportamiento_cargado,
             )
-            self._comportamientos_asignados[id_suplente] = (
-                id_comportamiento
-            )
+            titular.cambiar_comportamiento(None, None)
 
         # Limpiar las solicitudes sin eliminar las claves de los clubes.
         for id_club in self._cambios_pendientes:
