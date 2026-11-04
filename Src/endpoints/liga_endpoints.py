@@ -42,6 +42,7 @@ from ..services.liga_services import (
     EstadoLigaNoPermiteInicioError,
     InicioLigaNoAutorizadoError,
     iniciar_liga,
+    generar_fixture_tras_inicio,
 )
 
 from ..ws.websocket_manager import websocket_manager
@@ -214,6 +215,12 @@ async def iniciar_liga_endpoint(
     # La liga ya quedó guardada como INICIADA.
     background_tasks.add_task(
         notificar_inicio_liga,
+        liga_id,
+    )
+
+    # generar fixture en background tras iniciar liga
+    background_tasks.add_task(
+        generar_fixture_tras_inicio,
         liga_id,
     )
 
