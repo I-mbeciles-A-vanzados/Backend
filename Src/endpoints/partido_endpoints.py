@@ -1,10 +1,13 @@
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status, Request
 from sqlalchemy.orm import Session
+from json import JSONDecodeError
+from pydantic import ValidationError
+
 
 from ..config.bd import get_db
 from ..config.security import obtener_id_usuario_actual, obtener_user_id_desde_token
 from ..models.partido import Partido
-from ..schemas.partido_schemas import AmistosoResponse, CrearAmistosoRequest, UnirseAmistosoRequest
+from ..schemas.partido_schemas import AmistosoResponse, CrearAmistosoRequest, UnirseAmistosoRequest, SolicitarCambioRequest
 from ..services.partido_service import (
     AccesoAmistosoDenegadoError,
     AmistosoNoDisponibleError,
@@ -14,6 +17,12 @@ from ..services.partido_service import (
     AmistosoNoExisteError,
     rechazar_partido,
     unirse_amistoso,
+)
+from ..services.cambio_partido_service import (
+    CambioInvalidoError,
+    JugadorEnPartidoNoExisteError,
+    PartidoNoExisteError,
+    solicitar_cambio,
 )
 from ..ws.websocket_manager import websocket_manager
 
@@ -125,3 +134,45 @@ async def rechazar_partido_amistoso(partido_id: int, usuario_id: int = Depends(o
         "estado": "rechazado",
         "mensaje": "Invitación rechazada correctamente",
     }
+
+@router.put("/partidos/{partido_id}/cambio", status_code=status.HTTP_202_ACCEPTED)
+async def solicitar_cambio_en_partido(
+    partido_id: int,
+    request: Request,
+    usuario_id: int = Depends(obtener_id_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    try:
+        datos = SolicitarCambioRequest.model_validate(
+            await request.json()
+        )
+    except (
+        JSONDecodeError,
+        UnicodeDecodeError,
+        ValidationError,
+    ) as error:
+        raise HTTPException(
+            status_code=400,
+            detail="Datos de cambio inválidos",
+        ) from error
+
+    try:
+        return solicitar_cambio(
+            db,
+            partido_id,
+            datos,
+            usuario_id,
+        )
+    except (
+        PartidoNoExisteError,
+        JugadorEnPartidoNoExisteError,
+    ) as error:
+        raise HTTPException(
+            status_code=404,
+            detail=str(error),
+        ) from error
+    except CambioInvalidoError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
+        ) from error

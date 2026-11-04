@@ -8,6 +8,7 @@ from Src.partido.direccion.director_del_partido import DirectorDelPartido
 from Src.partido.engine.motor_de_juego import Gol
 from Src.partido.partidos_activos import obtener
 from Src.ws.websocket_manager import websocket_manager
+from Src.partido.direccion import director_del_partido as modulo_director
 
 
 class CerebroQuieto:
@@ -37,6 +38,27 @@ class MotorDeEventos:
         self.llamadas.append((estado, intenciones))
         return self.eventos
 
+def nombres_eventos(enviar):
+    return [
+        llamada.args[1].get("event")
+        or llamada.args[1].get("evento")
+        for llamada in enviar.await_args_list
+    ]
+
+
+
+@pytest.fixture(autouse=True)
+def duraciones_de_prueba(monkeypatch):
+    monkeypatch.setattr(
+        modulo_director,
+        "DURACION_TICK_SEGUNDOS",
+        0,
+    )
+    monkeypatch.setattr(
+        modulo_director,
+        "DURACION_ENTRETIEMPO_SEGUNDOS",
+        0,
+    )
 
 def crear_director(
     estado_partido,
@@ -85,13 +107,13 @@ def test_jugar_espera_y_envia_todos_los_eventos_del_partido(
 
     assert obtener(estado_partido.partido_id) is None
 
-    assert [
-        llamada.args[1]["evento"]
-        for llamada in enviar.await_args_list
-    ] == [
+    assert nombres_eventos(enviar) == [
         "inicio_partido",
         "gol",
         "tick",
+        "entretiempo",
+        "entretiempo",
+        "entretiempo",
         "partido_finalizado",
     ]
 
@@ -211,13 +233,13 @@ def test_jugar_ejecuta_la_cantidad_configurada_de_ticks(
 
     asyncio.run(director.jugar())
 
-    assert [
-        llamada.args[1]["evento"]
-        for llamada in enviar.await_args_list
-    ] == [
+    assert nombres_eventos(enviar) == [
         "inicio_partido",
         "tick",
+        "entretiempo",
         "tick",
+        "entretiempo",
+        "entretiempo",
         "partido_finalizado",
     ]
 
@@ -253,13 +275,13 @@ def test_jugar_no_permite_iniciar_dos_veces(
 
     assert obtener(estado_partido.partido_id) is None
 
-    assert [
-        llamada.args[1]["evento"]
-        for llamada in enviar.await_args_list
-    ] == [
-        "inicio_partido",
-        "partido_finalizado",
-    ]
+    assert nombres_eventos(enviar) == [
+    "inicio_partido",
+    "entretiempo",
+    "entretiempo",
+    "entretiempo",
+    "partido_finalizado",
+]
 
     assert motor.llamadas == []
 

@@ -1,6 +1,7 @@
 from sqlalchemy import update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
+from ..config.bd import SessionLocal
 
 from ..models.club import Club
 from ..models.comportamiento import Comportamiento
@@ -10,7 +11,6 @@ from ..schemas.partido_schemas import (
     CrearAmistosoRequest,
     UnirseAmistosoRequest,
 )
-
 from ..partido.cerebro.cerebro_jugador import CerebroLocal
 from ..partido.cerebro.comportamiento.cargador import (
     ErrorDeCargaDeComportamiento,
@@ -26,6 +26,7 @@ from ..partido.modelos.jugador_en_partido import (
     JugadorEnPartido,
     Pacss,
 )
+from .cambio_partido_service import guardar_cambios_aplicados
 
 
 class RequisitosAmistosoNoCumplidosError(Exception):
@@ -308,7 +309,9 @@ def unirse_amistoso(
                     es_titular=(
                         jugador in datos.titulares
                     ),
-                    id_comportamiento=jugador.id_comportamiento,
+                    id_comportamiento=(
+                        jugador.id_comportamiento
+                    ),
                 )
             )
 
@@ -515,6 +518,7 @@ def _crear_director(
                     comportamiento_cargado=comportamiento_cargado,
                     dorsal=jugador.dorsal,
                     nombre_jugador=jugador.nombre_jugador,
+                    seleccion_partido_id=seleccion.id,
                 )
             )
 
@@ -549,11 +553,23 @@ def _crear_director(
         for jugador in equipo.jugadores
     }
 
-    return DirectorDelPartido(
+    partido_id = partido.id
+
+    def guardar_cambios(cambios):
+        with SessionLocal() as sesion:
+            guardar_cambios_aplicados(sesion, partido_id, cambios)
+
+    director = DirectorDelPartido(
         estado=estado,
         cerebro=CerebroLocal(),
         motor=MotorDeJuego(),
         total_ticks_partido=600,
         posicion_pelota_saque=Cancha.mediocampo,
         posiciones_jugadores_saque=posiciones_saque,
+        selecciones_por_jugador={
+            seleccion.jugador_id: seleccion.id
+            for seleccion in selecciones
+        },
+        guardar_cambios=guardar_cambios,
     )
+    return director
