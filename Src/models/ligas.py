@@ -24,6 +24,7 @@ class Liga(Base):
     contrasena = Column(String(255), nullable=True, default=None)
     estado = Column(String(20), nullable=False, default=EstadoLiga.ABIERTA.value)
     creador_club_id = Column(Integer, ForeignKey("clubes.id"), nullable=False)
+    campeon_club_id = Column(Integer, ForeignKey("clubes.id"), nullable=True)
 
     # Relacion con ClubesEnLiga
     clubes = relationship("ClubesEnLiga", back_populates="liga", cascade="all, delete-orphan")
@@ -62,3 +63,22 @@ class SeleccionLiga(Base):
     comportamiento = relationship("Comportamiento")
 
     __table_args__ = (UniqueConstraint("liga_id", "club_id", "jugador_id", name="uq_liga_club_jugador"),)  # un jugador no puede estar en la misma liga más de una vez para el mismo club
+
+
+class EstadisticasClub(Base):
+    __tablename__ = "estadisticas_club"
+
+    id = Column(Integer, primary_key=True)
+    liga_id = Column(Integer, ForeignKey("ligas.id"), nullable=False)
+    club_id = Column(Integer, ForeignKey("clubes.id"), nullable=False)
+
+    partidos_jugados = Column(Integer, nullable=False, default=0)
+    victorias = Column(Integer, nullable=False, default=0)
+    empates = Column(Integer, nullable=False, default=0)
+    derrotas = Column(Integer, nullable=False, default=0)
+    puntos = Column(Integer, nullable=False, default=0)
+    goles_a_favor = Column(Integer, nullable=False, default=0)
+    goles_en_contra = Column(Integer, nullable=False, default=0)
+    diferencia_gol = Column(Integer, nullable=False, default=0)
+
+    __table_args__ = (UniqueConstraint("liga_id", "club_id", name="uq_estadisticas_liga_club"),)
