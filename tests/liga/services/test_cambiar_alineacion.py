@@ -5,23 +5,30 @@ from unittest.mock import MagicMock
 import pytest
 from sqlalchemy.exc import SQLAlchemyError
 
-from Src.schemas.liga_schemas import CambiarAlineacionRequest
+from Src.schemas.liga_schemas import JugadorSeleccionRequest, SeleccionClubRequest
 from Src.services.liga_services import (
     AccesoLigaDenegadoError,
     ClubNoEncontradoError,
     ClubNoPerteneceALigaError,
     DatosLigaInvalidosError,
-    JugadorNoEncontradoError,
     LigaNoEncontradaError,
     SeleccionInvalidaError,
     cambiar_alineacion,
 )
 
 
-def _datos_request(titular_id=1, suplente_id=4):
-    return CambiarAlineacionRequest(
-        jugador_titular_id=titular_id,
-        jugador_suplente_id=suplente_id,
+def _datos_request():
+    return SeleccionClubRequest(
+        titulares=[
+            JugadorSeleccionRequest(id_jugador=4, id_comportamiento=10),
+            JugadorSeleccionRequest(id_jugador=2, id_comportamiento=20),
+            JugadorSeleccionRequest(id_jugador=3, id_comportamiento=30),
+        ],
+        suplentes=[
+            JugadorSeleccionRequest(id_jugador=1),
+            JugadorSeleccionRequest(id_jugador=5),
+            JugadorSeleccionRequest(id_jugador=6),
+        ],
     )
 
 
@@ -34,16 +41,21 @@ def _seleccion_row(jugador_id, es_titular, id_comportamiento, nombre):
     )
 
 
+def _jugador_row(jugador_id, id_club=10):
+    return SimpleNamespace(id=jugador_id, id_club=id_club)
+
+
+def _comportamiento_row(comportamiento_id, id_usuario=1):
+    return SimpleNamespace(id=comportamiento_id, id_usuario=id_usuario)
+
+
 def _preparar_db(
     liga_existe=True,
     club_existe=True,
     pertenece_a_liga=True,
     usuario_club=1,
-    titular_es_titular=True,
-    suplente_es_titular=False,
-    titular_en_seleccion=True,
-    suplente_en_seleccion=True,
-    mismo_jugador=False,
+    jugadores_en_club=None,
+    comportamientos_disponibles=None,
     commit_falla=False,
 ):
     db = MagicMock()
@@ -54,30 +66,23 @@ def _preparar_db(
 
     pertenece = SimpleNamespace(liga_id=1, club_id=10) if pertenece_a_liga else None
 
-    titular = (
-        _seleccion_row(1, titular_es_titular, 5, "J1")
-        if titular_en_seleccion
-        else None
-    )
-    suplente = (
-        titular
-        if mismo_jugador
-        else _seleccion_row(4, suplente_es_titular, None, "J4")
-        if suplente_en_seleccion
-        else None
-    )
+    if jugadores_en_club is None:
+        jugadores_en_club = [1, 2, 3, 4, 5, 6]
+
+    if comportamientos_disponibles is None:
+        comportamientos_disponibles = [10, 20, 30]
+
+    jugadores = [_jugador_row(jid) for jid in jugadores_en_club]
+    comportamientos = [_comportamiento_row(cid) for cid in comportamientos_disponibles]
 
     selecciones_finales = [
-        _seleccion_row(4, True, None, "J4"),
-        _seleccion_row(2, True, 5, "J2"),
-        _seleccion_row(3, True, 5, "J3"),
-        _seleccion_row(1, False, 5, "J1"),
+        _seleccion_row(4, True, 10, "J4"),
+        _seleccion_row(2, True, 20, "J2"),
+        _seleccion_row(3, True, 30, "J3"),
+        _seleccion_row(1, False, None, "J1"),
         _seleccion_row(5, False, None, "J5"),
         _seleccion_row(6, False, None, "J6"),
     ]
-
-    # Contador real (no MagicMock) para distinguir los tres usos de SeleccionLiga.
-    contador = {"seleccion": 0}
 
     def _query_side_effect(modelo):
         consulta = MagicMock()
@@ -85,16 +90,12 @@ def _preparar_db(
 
         if modelo.__name__ == "ClubesEnLiga":
             filtro.first.return_value = pertenece
+        elif modelo.__name__ == "Jugador":
+            filtro.all.return_value = jugadores
+        elif modelo.__name__ == "Comportamiento":
+            filtro.all.return_value = comportamientos
         elif modelo.__name__ == "SeleccionLiga":
-            # Primer y segundo uso: búsqueda puntual de jugador.
-            # Tercer uso: trae toda la selección del club en la liga.
-            if contador["seleccion"] == 0:
-                filtro.first.return_value = titular
-            elif contador["seleccion"] == 1:
-                filtro.first.return_value = suplente
-            else:
-                filtro.all.return_value = selecciones_finales
-            contador["seleccion"] += 1
+            filtro.all.return_value = selecciones_finales
 
         consulta.filter.return_value = filtro
         return consulta
@@ -107,7 +108,7 @@ def _preparar_db(
     return db
 
 
-def test_cambiar_alineacion_intercambia_titularidad_y_conserva_comportamientos():
+def test_cambiar_alineacion_reemplaza_seleccion_completa():
     db = _preparar_db()
 
     resultado = cambiar_alineacion(1, 10, _datos_request(), 1, db)
@@ -116,14 +117,14 @@ def test_cambiar_alineacion_intercambia_titularidad_y_conserva_comportamientos()
     assert resultado["club_id"] == 10
     assert len(resultado["titulares"]) == 3
     assert len(resultado["suplentes"]) == 3
-    assert any(j["jugador_id"] == 4 for j in resultado["titulares"])
-    assert any(j["jugador_id"] == 1 for j in resultado["suplentes"])
+    assert all(j["jugador_id"] in {2, 3, 4} for j in resultado["titulares"])
+    assert all(j["jugador_id"] in {1, 5, 6} for j in resultado["suplentes"])
     assert any(
-        j["jugador_id"] == 4 and j["id_comportamiento"] is None
+        j["jugador_id"] == 4 and j["id_comportamiento"] == 10
         for j in resultado["titulares"]
     )
     assert any(
-        j["jugador_id"] == 1 and j["id_comportamiento"] == 5
+        j["jugador_id"] == 1 and j["id_comportamiento"] is None
         for j in resultado["suplentes"]
     )
     db.commit.assert_called_once()
@@ -166,37 +167,76 @@ def test_cambiar_alineacion_rechaza_usuario_no_propietario():
     db.commit.assert_not_called()
 
 
-def test_cambiar_alineacion_rechaza_jugador_no_en_seleccion():
-    db = _preparar_db(titular_en_seleccion=False)
+def test_cambiar_alineacion_rechaza_seleccion_incompleta():
+    db = _preparar_db()
+    datos = SeleccionClubRequest(
+        titulares=[JugadorSeleccionRequest(id_jugador=1, id_comportamiento=10)],
+        suplentes=[JugadorSeleccionRequest(id_jugador=4)],
+    )
 
-    with pytest.raises(JugadorNoEncontradoError, match="Jugador no encontrado en la alineación"):
+    with pytest.raises(SeleccionInvalidaError, match="exactamente 3 titulares"):
+        cambiar_alineacion(1, 10, datos, 1, db)
+
+    db.commit.assert_not_called()
+
+
+def test_cambiar_alineacion_rechaza_titular_sin_comportamiento():
+    db = _preparar_db()
+    datos = SeleccionClubRequest(
+        titulares=[
+            JugadorSeleccionRequest(id_jugador=1, id_comportamiento=10),
+            JugadorSeleccionRequest(id_jugador=2, id_comportamiento=20),
+            JugadorSeleccionRequest(id_jugador=3),
+        ],
+        suplentes=[
+            JugadorSeleccionRequest(id_jugador=4),
+            JugadorSeleccionRequest(id_jugador=5),
+            JugadorSeleccionRequest(id_jugador=6),
+        ],
+    )
+
+    with pytest.raises(SeleccionInvalidaError, match="Cada titular debe tener un comportamiento"):
+        cambiar_alineacion(1, 10, datos, 1, db)
+
+    db.commit.assert_not_called()
+
+
+def test_cambiar_alineacion_rechaza_jugadores_repetidos():
+    db = _preparar_db()
+    datos = SeleccionClubRequest(
+        titulares=[
+            JugadorSeleccionRequest(id_jugador=1, id_comportamiento=10),
+            JugadorSeleccionRequest(id_jugador=2, id_comportamiento=20),
+            JugadorSeleccionRequest(id_jugador=1, id_comportamiento=30),
+        ],
+        suplentes=[
+            JugadorSeleccionRequest(id_jugador=4),
+            JugadorSeleccionRequest(id_jugador=5),
+            JugadorSeleccionRequest(id_jugador=6),
+        ],
+    )
+
+    with pytest.raises(SeleccionInvalidaError, match="jugadores repetidos"):
+        cambiar_alineacion(1, 10, datos, 1, db)
+
+    db.commit.assert_not_called()
+
+
+def test_cambiar_alineacion_rechaza_jugador_que_no_pertenece_al_club():
+    db = _preparar_db(jugadores_en_club=[1, 2, 3, 4, 5])
+
+    with pytest.raises(SeleccionInvalidaError, match="Todos los jugadores deben pertenecer al club"):
         cambiar_alineacion(1, 10, _datos_request(), 1, db)
 
     db.commit.assert_not_called()
 
 
-def test_cambiar_alineacion_rechaza_mismo_jugador():
-    db = _preparar_db(mismo_jugador=True)
+def test_cambiar_alineacion_rechaza_comportamiento_no_disponible():
+    db = _preparar_db(comportamientos_disponibles=[10, 20])
 
-    with pytest.raises(SeleccionInvalidaError, match="Los jugadores seleccionados son el mismo"):
-        cambiar_alineacion(1, 10, _datos_request(titular_id=1, suplente_id=1), 1, db)
-
-    db.commit.assert_not_called()
-
-
-def test_cambiar_alineacion_rechaza_titular_que_no_es_titular():
-    db = _preparar_db(titular_es_titular=False)
-
-    with pytest.raises(SeleccionInvalidaError, match="El primer jugador no es titular"):
-        cambiar_alineacion(1, 10, _datos_request(), 1, db)
-
-    db.commit.assert_not_called()
-
-
-def test_cambiar_alineacion_rechaza_suplente_que_es_titular():
-    db = _preparar_db(suplente_es_titular=True)
-
-    with pytest.raises(SeleccionInvalidaError, match="El segundo jugador no es suplente"):
+    with pytest.raises(
+        SeleccionInvalidaError, match="comportamientos de los titulares no están disponibles"
+    ):
         cambiar_alineacion(1, 10, _datos_request(), 1, db)
 
     db.commit.assert_not_called()

@@ -1,4 +1,4 @@
-# tests/liga/endpoints/test_cambiar_alineacion.py
+# tests/liga/endpoints/test_cambiar_alineacion_endpoints.py
 import pytest
 from fastapi.testclient import TestClient
 
@@ -122,10 +122,20 @@ def datos_liga(club_id, ids_jugadores, comportamiento_id):
     }
 
 
-def datos_cambio(titular_id, suplente_id):
+def datos_cambio(ids_jugadores, comportamiento_id, titulares_idx=(3, 1, 2), suplentes_idx=(0, 4, 5)):
+    """Construye el body de cambio de alineación enviando la selección completa.
+
+    Por defecto intercambia el primer titular (índice 0) con el primer suplente (índice 3).
+    """
     return {
-        "jugador_titular_id": titular_id,
-        "jugador_suplente_id": suplente_id,
+        "titulares": [
+            {"id_jugador": ids_jugadores[i], "id_comportamiento": comportamiento_id}
+            for i in titulares_idx
+        ],
+        "suplentes": [
+            {"id_jugador": ids_jugadores[i]}
+            for i in suplentes_idx
+        ],
     }
 
 
@@ -141,7 +151,7 @@ def test_cambiar_alineacion_exitosa(cliente):
 
     respuesta = cliente.put(
         f"/liga/{liga_id}/{club_id}/alineacion",
-        json=datos_cambio(ids_jugadores[0], ids_jugadores[3]),
+        json=datos_cambio(ids_jugadores, comportamiento_id),
         headers=headers_con_token(1),
     )
 
@@ -154,11 +164,11 @@ def test_cambiar_alineacion_exitosa(cliente):
     assert any(j["jugador_id"] == ids_jugadores[3] for j in cuerpo["titulares"])
     assert any(j["jugador_id"] == ids_jugadores[0] for j in cuerpo["suplentes"])
     assert any(
-        j["jugador_id"] == ids_jugadores[3] and j["id_comportamiento"] is None
+        j["jugador_id"] == ids_jugadores[3] and j["id_comportamiento"] == comportamiento_id
         for j in cuerpo["titulares"]
     )
     assert any(
-        j["jugador_id"] == ids_jugadores[0] and j["id_comportamiento"] == comportamiento_id
+        j["jugador_id"] == ids_jugadores[0] and j["id_comportamiento"] is None
         for j in cuerpo["suplentes"]
     )
 
@@ -181,8 +191,8 @@ def test_cambiar_alineacion_exitosa(cliente):
 
         seleccion_titular_nuevo = next(s for s in titulares if s.jugador_id == ids_jugadores[3])
         seleccion_suplente_nuevo = next(s for s in suplentes if s.jugador_id == ids_jugadores[0])
-        assert seleccion_titular_nuevo.id_comportamiento is None
-        assert seleccion_suplente_nuevo.id_comportamiento == comportamiento_id
+        assert seleccion_titular_nuevo.id_comportamiento == comportamiento_id
+        assert seleccion_suplente_nuevo.id_comportamiento is None
     finally:
         db.close()
 
@@ -199,7 +209,7 @@ def test_cambiar_alineacion_sin_token(cliente):
 
     respuesta = cliente.put(
         f"/liga/{liga_id}/{club_id}/alineacion",
-        json=datos_cambio(ids_jugadores[0], ids_jugadores[3]),
+        json=datos_cambio(ids_jugadores, comportamiento_id),
     )
 
     assert respuesta.status_code == 401
@@ -217,7 +227,7 @@ def test_cambiar_alineacion_usuario_no_propietario(cliente):
 
     respuesta = cliente.put(
         f"/liga/{liga_id}/{club_id}/alineacion",
-        json=datos_cambio(ids_jugadores[0], ids_jugadores[3]),
+        json=datos_cambio(ids_jugadores, comportamiento_id),
         headers=headers_con_token(2),
     )
 
@@ -229,7 +239,7 @@ def test_cambiar_alineacion_liga_inexistente(cliente):
 
     respuesta = cliente.put(
         f"/liga/9999/{club_id}/alineacion",
-        json=datos_cambio(ids_jugadores[0], ids_jugadores[3]),
+        json=datos_cambio(ids_jugadores, 1),
         headers=headers_con_token(1),
     )
 
@@ -248,7 +258,7 @@ def test_cambiar_alineacion_club_inexistente(cliente):
 
     respuesta = cliente.put(
         f"/liga/{liga_id}/9999/alineacion",
-        json=datos_cambio(ids_jugadores[0], ids_jugadores[3]),
+        json=datos_cambio(ids_jugadores, comportamiento_id),
         headers=headers_con_token(1),
     )
 
@@ -268,7 +278,7 @@ def test_cambiar_alineacion_club_no_pertenece_a_liga(cliente):
 
     respuesta = cliente.put(
         f"/liga/{liga_id}/{club_otro}/alineacion",
-        json=datos_cambio(ids_otro[0], ids_otro[3]),
+        json=datos_cambio(ids_otro, comportamiento_id),
         headers=headers_con_token(2),
     )
 
@@ -285,16 +295,19 @@ def test_cambiar_alineacion_jugador_inexistente(cliente):
     assert respuesta.status_code == 201
     liga_id = respuesta.json()["liga_id"]
 
+    body = datos_cambio(ids_jugadores, comportamiento_id)
+    body["titulares"][0]["id_jugador"] = 9999
+
     respuesta = cliente.put(
         f"/liga/{liga_id}/{club_id}/alineacion",
-        json=datos_cambio(9999, ids_jugadores[3]),
+        json=body,
         headers=headers_con_token(1),
     )
 
-    assert respuesta.status_code == 404
+    assert respuesta.status_code == 422
 
 
-def test_cambiar_alineacion_mismo_jugador(cliente):
+def test_cambiar_alineacion_jugadores_repetidos(cliente):
     club_id, ids_jugadores, comportamiento_id = preparar_club_con_seleccion(1)
     respuesta = cliente.post(
         "/Ligas",
@@ -304,16 +317,18 @@ def test_cambiar_alineacion_mismo_jugador(cliente):
     assert respuesta.status_code == 201
     liga_id = respuesta.json()["liga_id"]
 
+    body = datos_cambio(ids_jugadores, comportamiento_id, titulares_idx=(0, 0, 1), suplentes_idx=(2, 3, 4))
+
     respuesta = cliente.put(
         f"/liga/{liga_id}/{club_id}/alineacion",
-        json=datos_cambio(ids_jugadores[0], ids_jugadores[0]),
+        json=body,
         headers=headers_con_token(1),
     )
 
     assert respuesta.status_code == 422
 
 
-def test_cambiar_alineacion_ambos_titulares(cliente):
+def test_cambiar_alineacion_titular_sin_comportamiento(cliente):
     club_id, ids_jugadores, comportamiento_id = preparar_club_con_seleccion(1)
     respuesta = cliente.post(
         "/Ligas",
@@ -323,16 +338,19 @@ def test_cambiar_alineacion_ambos_titulares(cliente):
     assert respuesta.status_code == 201
     liga_id = respuesta.json()["liga_id"]
 
+    body = datos_cambio(ids_jugadores, comportamiento_id)
+    body["titulares"][0]["id_comportamiento"] = None
+
     respuesta = cliente.put(
         f"/liga/{liga_id}/{club_id}/alineacion",
-        json=datos_cambio(ids_jugadores[0], ids_jugadores[1]),
+        json=body,
         headers=headers_con_token(1),
     )
 
     assert respuesta.status_code == 422
 
 
-def test_cambiar_alineacion_ambos_suplentes(cliente):
+def test_cambiar_alineacion_suplente_con_comportamiento_permitido(cliente):
     club_id, ids_jugadores, comportamiento_id = preparar_club_con_seleccion(1)
     respuesta = cliente.post(
         "/Ligas",
@@ -342,13 +360,21 @@ def test_cambiar_alineacion_ambos_suplentes(cliente):
     assert respuesta.status_code == 201
     liga_id = respuesta.json()["liga_id"]
 
+    body = datos_cambio(ids_jugadores, comportamiento_id)
+    body["suplentes"][0]["id_comportamiento"] = comportamiento_id
+
     respuesta = cliente.put(
         f"/liga/{liga_id}/{club_id}/alineacion",
-        json=datos_cambio(ids_jugadores[3], ids_jugadores[4]),
+        json=body,
         headers=headers_con_token(1),
     )
 
-    assert respuesta.status_code == 422
+    assert respuesta.status_code == 200
+    cuerpo = respuesta.json()
+    assert any(
+        j["jugador_id"] == ids_jugadores[0] and j["id_comportamiento"] == comportamiento_id
+        for j in cuerpo["suplentes"]
+    )
 
 
 def test_cambiar_alineacion_no_modifica_nada_si_la_solicitud_es_invalida(cliente):
@@ -361,9 +387,11 @@ def test_cambiar_alineacion_no_modifica_nada_si_la_solicitud_es_invalida(cliente
     assert respuesta.status_code == 201
     liga_id = respuesta.json()["liga_id"]
 
+    body = datos_cambio(ids_jugadores, comportamiento_id, titulares_idx=(0, 0, 1), suplentes_idx=(2, 3, 4))
+
     respuesta = cliente.put(
         f"/liga/{liga_id}/{club_id}/alineacion",
-        json=datos_cambio(ids_jugadores[0], ids_jugadores[0]),
+        json=body,
         headers=headers_con_token(1),
     )
     assert respuesta.status_code == 422
