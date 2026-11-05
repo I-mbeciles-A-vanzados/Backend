@@ -4,6 +4,7 @@ from fastapi import WebSocket
 class WebSocketManager:
     def __init__(self):
         self.active_connections: dict[int, list[WebSocket]] = {}
+        self.liga_connections: dict[int, list[WebSocket]] = {}
         self.partido_connections: dict[int, list[WebSocket]] = {}
         self.active_user_connections: dict[int, list[WebSocket]] = {}
         self.inicios_partido: dict[int, dict] = {}
@@ -20,6 +21,23 @@ class WebSocketManager:
         conexiones.remove(websocket)
         if not conexiones:
             del self.active_connections[club_id]
+
+    async def conectar_a_liga(self, liga_id: int, websocket: WebSocket) -> None:
+        await websocket.accept()
+        self.liga_connections.setdefault(liga_id, []).append(websocket)
+
+    def desconectar_de_liga(self, liga_id: int, websocket: WebSocket) -> None:
+        conexiones = self.liga_connections.get(liga_id)
+        if conexiones is None or websocket not in conexiones:
+            return
+
+        conexiones.remove(websocket)
+        if not conexiones:
+            del self.liga_connections[liga_id]
+
+    async def broadcast_a_liga(self, liga_id: int, mensaje: dict) -> None:
+        for websocket in list(self.liga_connections.get(liga_id, [])):
+            await websocket.send_json(mensaje)
 
     async def broadcast(self, mensaje: dict) -> None:
         for conexiones in list(self.active_connections.values()):

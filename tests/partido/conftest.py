@@ -1,3 +1,5 @@
+from unittest.mock import Mock
+
 import pytest
 
 from Src.partido.modelos.cancha import Cancha
@@ -37,9 +39,12 @@ def estado_partido():
                     speed=80 + indice,
                     strength=90 + indice,
                 ),
+                dorsal=indice + 1,
+                nombre_jugador=f"Jugador {id_jugador_inicial + indice}",
                 posicion_inicial=posiciones[indice],
                 es_titular=indice < 3,
                 id_comportamiento=id_jugador_inicial + indice if indice < 3 else None,
+                comportamiento_cargado=Mock() if indice < 3 else None,
             )
             for indice in range(6)
         ]
@@ -48,6 +53,8 @@ def estado_partido():
             jugadores=jugadores,
             arco_propio=arco_propio,
             arco_contrincante=arco_contrincante,
+            nombre_club=f"Club {id_club}",
+            avatar=f"club{id_club}.png",
         )
 
     equipo_1 = crear_equipo(

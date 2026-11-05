@@ -14,7 +14,8 @@ class EquipoEnPartido:
         jugadores: Iterable[JugadorEnPartido],
         arco_propio,
         arco_contrincante,
-        nombre_club: Optional[str] = None,
+        nombre_club: str,
+        avatar: str,
     ):
 
         jugadores = tuple(jugadores)
@@ -43,6 +44,7 @@ class EquipoEnPartido:
 
         self._id_club = id_club
         self._nombre_club = nombre_club
+        self._avatar = avatar
         self._jugadores = jugadores
         self._goles = 0
         self._arco_propio = arco_propio
@@ -53,8 +55,12 @@ class EquipoEnPartido:
         return self._id_club
 
     @property
-    def nombre_club(self) -> Optional[str]:
+    def nombre_club(self) -> str:
         return self._nombre_club
+
+    @property
+    def avatar(self) -> str:
+        return self._avatar
 
     @property
     def goles(self) -> int:

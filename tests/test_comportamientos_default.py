@@ -25,6 +25,12 @@ CONSTANTES_INVERTIDAS = MappingProxyType({
     "POSICION_MEDIOCAMPO": (50, 25),
 })
 
+ID_COMPORTAMIENTOS = {
+    "Buscar la pelota y patear": 1,
+    "Ir al arco": 2,
+    "Ir al mediocampo": 3,
+}
+
 
 def decidir(nombre, mi=(10, 10), pelota=(50, 25), companeros=((5, 5), (6, 6)),
             contrincantes=((90, 5), (90, 25), (90, 45)), constantes=CONSTANTES):
@@ -37,7 +43,7 @@ def decidir(nombre, mi=(10, 10), pelota=(50, 25), companeros=((5, 5), (6, 6)),
         "mi_pacss": PACSS,
         "puede_patear_por_recuperacion": True,
     })
-    cargado = cargar_comportamiento(CODIGOS[nombre], 1, nombre, PRIMITIVAS)
+    cargado = cargar_comportamiento(ID_COMPORTAMIENTOS[nombre], PRIMITIVAS)
     return cargado.ejecutar(ContextoDeEjecucion(percepcion, constantes))
 
 
