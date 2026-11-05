@@ -507,7 +507,7 @@ def cambiar_alineacion(
     datos: SeleccionClubRequest,
     usuario_id: int,
     db: Session,
-) -> dict:
+) -> None:
     liga = db.get(Liga, liga_id)
     if liga is None:
         raise LigaNoEncontradaError("La liga no existe")
@@ -561,44 +561,9 @@ def cambiar_alineacion(
             )
 
         db.commit()
-
-        selecciones = (
-            db.query(SeleccionLiga)
-            .filter(
-                SeleccionLiga.liga_id == liga_id,
-                SeleccionLiga.club_id == club_id,
-            )
-            .all()
-        )
     except SQLAlchemyError as error:
         db.rollback()
         raise DatosLigaInvalidosError("No se pudo actualizar la alineación") from error
-
-    return _construir_respuesta_alineacion(liga_id, club_id, selecciones)
-
-
-def _construir_respuesta_alineacion(
-    liga_id: int, club_id: int, selecciones: list[SeleccionLiga]
-) -> dict:
-    titulares = []
-    suplentes = []
-    for seleccion in selecciones:
-        item = {
-            "jugador_id": seleccion.jugador_id,
-            "nombre_jugador": seleccion.jugador.nombre_jugador,
-            "id_comportamiento": seleccion.id_comportamiento,
-        }
-        if seleccion.es_titular:
-            titulares.append(item)
-        else:
-            suplentes.append(item)
-
-    return {
-        "liga_id": liga_id,
-        "club_id": club_id,
-        "titulares": titulares,
-        "suplentes": suplentes,
-    }
 
 def obtener_clubes_de_liga(liga_id: int, db: Session) -> dict:
     # Verificar que la liga exista.
