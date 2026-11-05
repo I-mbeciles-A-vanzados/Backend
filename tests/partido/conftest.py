@@ -1,3 +1,5 @@
+from unittest.mock import Mock
+
 import pytest
 
 from Src.partido.modelos.cancha import Cancha
@@ -37,9 +39,12 @@ def estado_partido():
                     speed=80 + indice,
                     strength=90 + indice,
                 ),
+                dorsal=indice + 1,
+                nombre_jugador=f"Jugador {id_jugador_inicial + indice}",
                 posicion_inicial=posiciones[indice],
                 es_titular=indice < 3,
                 id_comportamiento=id_jugador_inicial + indice if indice < 3 else None,
+                comportamiento_cargado=Mock() if indice < 3 else None,
             )
             for indice in range(6)
         ]

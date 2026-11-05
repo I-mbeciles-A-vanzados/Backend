@@ -1,18 +1,44 @@
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status, Request
 from sqlalchemy.orm import Session
+from json import JSONDecodeError
+from pydantic import ValidationError
+
 
 from ..config.bd import get_db
 from ..config.security import obtener_id_usuario_actual, obtener_user_id_desde_token
 from ..models.partido import Partido
-from ..schemas.partido_schemas import AmistosoResponse, CrearAmistosoRequest, UnirseAmistosoRequest
+from ..schemas.partido_schemas import (
+    AmistosoResponse,
+    CambiarComportamientoRequest,
+    CrearAmistosoRequest,
+    SolicitarCambioRequest,
+    UnirseAmistosoRequest,
+)
 from ..services.partido_service import (
     AccesoAmistosoDenegadoError,
     AmistosoNoDisponibleError,
+    ErrorDeCargaEnPartidoError,
     RequisitosAmistosoNoCumplidosError,
     crear_amistoso,
     AmistosoNoExisteError,
     rechazar_partido,
     unirse_amistoso,
+)
+from ..services.cambio_partido_service import (
+    CambioInvalidoError,
+    JugadorEnPartidoNoExisteError,
+    PartidoNoExisteError,
+    solicitar_cambio,
+)
+from ..services.comportamiento_partido_service import (
+    AccesoJugadorDenegadoError,
+    ComportamientoNoDisponibleError,
+    ErrorDeCargaEnPartidoError,
+    JugadorNoEnPartidoError,
+    JugadorNoTitularError,
+    PartidoNoEnEjecucionError,
+    PartidoNoExisteError as PartidoNoExisteComportamientoError,
+    cambiar_comportamiento_en_partido,
 )
 from ..ws.websocket_manager import websocket_manager
 
@@ -35,6 +61,11 @@ async def unirse_a_amistoso(partido_id: int, datos: UnirseAmistosoRequest,
     except AmistosoNoDisponibleError as error:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
     except RequisitosAmistosoNoCumplidosError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(error)
+        )
+    except ErrorDeCargaEnPartidoError as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(error)
@@ -119,3 +150,89 @@ async def rechazar_partido_amistoso(partido_id: int, usuario_id: int = Depends(o
         "estado": "rechazado",
         "mensaje": "Invitación rechazada correctamente",
     }
+
+@router.put("/partidos/{partido_id}/cambio", status_code=status.HTTP_202_ACCEPTED)
+async def solicitar_cambio_en_partido(
+    partido_id: int,
+    request: Request,
+    usuario_id: int = Depends(obtener_id_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    try:
+        datos = SolicitarCambioRequest.model_validate(
+            await request.json()
+        )
+    except (
+        JSONDecodeError,
+        UnicodeDecodeError,
+        ValidationError,
+    ) as error:
+        raise HTTPException(
+            status_code=400,
+            detail="Datos de cambio inválidos",
+        ) from error
+
+    try:
+        return solicitar_cambio(
+            db,
+            partido_id,
+            datos,
+            usuario_id,
+        )
+    except (
+        PartidoNoExisteError,
+        JugadorEnPartidoNoExisteError,
+    ) as error:
+        raise HTTPException(
+            status_code=404,
+            detail=str(error),
+        ) from error
+    except CambioInvalidoError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
+        ) from error
+
+
+@router.put(
+    "/partidos/{partido_id}/cambiar_comportamiento",
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def cambiar_comportamiento_en_partido_endpoint(
+    partido_id: int,
+    datos: CambiarComportamientoRequest,
+    usuario_id: int = Depends(obtener_id_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    try:
+        return cambiar_comportamiento_en_partido(
+            db,
+            partido_id,
+            datos,
+            usuario_id,
+        )
+    except PartidoNoExisteComportamientoError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+    except PartidoNoEnEjecucionError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+    except AccesoJugadorDenegadoError as error:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(error),
+        ) from error
+    except (
+        JugadorNoEnPartidoError,
+        JugadorNoTitularError,
+        ComportamientoNoDisponibleError,
+        ErrorDeCargaEnPartidoError,
+    ) as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(error),
+        ) from error
