@@ -129,6 +129,12 @@ class MotorDeJuego:
 
         return goles
 
+    def obtener_posiciones_fisicas_jugadores(self) -> dict[int, tuple[float, float]]:
+        return {
+            id_jugador: (float(cuerpo.position.x), float(cuerpo.position.y))
+            for id_jugador, cuerpo in self.cuerpos_jugadores.items()
+        }
+
     def _crear_paredes(self):
         y_arco_min = ANCHO_CANCHA / 2 - LARGO_ARCOS
         y_arco_max = ANCHO_CANCHA / 2 + LARGO_ARCOS
