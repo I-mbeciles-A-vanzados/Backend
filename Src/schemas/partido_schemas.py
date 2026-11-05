@@ -34,3 +34,10 @@ class SolicitarCambioRequest(BaseModel):
 
     titular: int = Field(strict=True, gt=0)
     suplente: int = Field(strict=True, gt=0)
+
+
+class CambiarComportamientoRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    jugador: int = Field(strict=True, gt=0)
+    comportamiento: int = Field(strict=True, gt=0)
