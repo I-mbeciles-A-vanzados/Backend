@@ -18,6 +18,15 @@ from ..partido.modelos.estado_partido import EstadoPartido
 from ..partido.modelos.jugador_en_partido import JugadorEnPartido, Pacss
 
 
+FORMACION_CREADOR = ((10, 15), (20, 25), (10, 35))
+FORMACION_INVITADO = ((90, 15), (80, 25), (90, 35))
+
+
+def _posicion_inicial_titular(indice: int, es_creador: bool) -> tuple[int, int]:
+    formacion = FORMACION_CREADOR if es_creador else FORMACION_INVITADO
+    return formacion[indice]
+
+
 class RequisitosAmistosoNoCumplidosError(Exception):
     pass
 
@@ -306,14 +315,11 @@ def _crear_director(partido: Partido, db: Session) -> DirectorDelPartido:
         for seleccion in jugadores_del_club:
             jugador = jugadores[seleccion.jugador_id]
             if seleccion.es_titular:
-                profundidad = (10, 20, 30)[indice_titular]
-                indice_titular += 1
-                posicion_inicial = (
-                    profundidad
-                    if club_id == partido.club_creador_id
-                    else 100 - profundidad,
-                    25,
+                posicion_inicial = _posicion_inicial_titular(
+                    indice_titular,
+                    club_id == partido.club_creador_id,
                 )
+                indice_titular += 1
             else:
                 posicion_inicial = (0, 0)
                 indice_suplente += 1
