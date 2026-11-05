@@ -8,12 +8,12 @@ from ..config.bd import get_db
 from ..config.security import obtener_id_usuario_actual
 from ..schemas.liga_schemas import (
     AlineacionResponse,
-    CambiarAlineacionRequest,
     CrearLigaRequest,
     ClubesLigaResponse,
     FixtureResponse,
     GenerarFixtureResponse,
     LigaResponse,
+    SeleccionClubRequest,
     UnirseLigaRequest,
 )
 from ..services.liga_services import (
@@ -178,7 +178,7 @@ async def abandonar_liga_endpoint(liga_id: int, club_id: int, usuario_id: int = 
 async def cambiar_alineacion_endpoint(
     liga_id: int,
     club_id: int,
-    datos: CambiarAlineacionRequest,
+    datos: SeleccionClubRequest,
     usuario_id: int = Depends(obtener_id_usuario_actual),
     db: Session = Depends(get_db),
 ):
