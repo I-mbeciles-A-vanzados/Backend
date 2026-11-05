@@ -94,7 +94,11 @@ class MotorDeJuego:
                 # Ver si puede patear la pelota en el tick actual basado en su agility
                 paso_suficiente_tiempo = jugador.puede_patear_en_tick(estado.tick_actual)
                 # Verificar si puede patear la pelota segun la distancia que esta desde la pelota
-                alcance_suficiente = puede_patear(cuerpo.position, pelota.position, jugador.pacss)
+                alcance_suficiente = puede_patear(
+                    jugador.posicion_tick,
+                    estado.posicion_pelota,
+                    jugador.pacss,
+                )
 
                 # Verificar rango de alcance (control) y recuperacion de agility
                 if paso_suficiente_tiempo and alcance_suficiente:
@@ -128,12 +132,6 @@ class MotorDeJuego:
         estado.reposicionar(self._posicion_entera(pelota.position), dic_pos_jugadores)
 
         return goles
-
-    def obtener_posiciones_fisicas_jugadores(self) -> dict[int, tuple[float, float]]:
-        return {
-            id_jugador: (float(cuerpo.position.x), float(cuerpo.position.y))
-            for id_jugador, cuerpo in self.cuerpos_jugadores.items()
-        }
 
     def _crear_paredes(self):
         y_arco_min = ANCHO_CANCHA / 2 - LARGO_ARCOS
