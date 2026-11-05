@@ -5,6 +5,9 @@ Ejecutar desde la raíz del backend con:
     pytest tests_director_partido_entretiempos.py
 """
 
+import asyncio
+
+from Src.partido.modelos.jugador_en_partido import JugadorEnPartido, Pacss
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, call
 
@@ -14,24 +17,13 @@ from Src.partido.direccion import director_del_partido as modulo
 from Src.partido.direccion.director_del_partido import DirectorDelPartido
 
 
-class JugadorFalso:
-    def __init__(
-        self,
-        id_jugador: int,
-        es_titular: bool,
-        id_comportamiento: int | None = None,
-        comportamiento_cargado=None,
-    ):
-        self.id_jugador = id_jugador
-        self.es_titular = es_titular
-        self.id_comportamiento = id_comportamiento
-        self.comportamiento_cargado = comportamiento_cargado
-
-    def cambiar_comportamiento(
-        self, id_comportamiento: int | None, comportamiento_cargado
-    ):
-        self.id_comportamiento = id_comportamiento
-        self.comportamiento_cargado = comportamiento_cargado
+class JugadorFalso(JugadorEnPartido):
+    def __init__(self, id_jugador, es_titular, id_comportamiento=None,
+                 comportamiento_cargado=None):
+        super().__init__(
+            id_jugador, Pacss(60, 60, 60, 60, 60), (0, 0), es_titular,
+            id_comportamiento, comportamiento_cargado,
+        )
 
 
 class EquipoFalso:
@@ -39,6 +31,9 @@ class EquipoFalso:
         self.club_id = club_id
         self.id_club = club_id
         self.jugadores = jugadores
+
+    def jugador(self, jugador_id):
+        return next(j for j in self.jugadores if j.id_jugador == jugador_id)
 
     @property
     def titulares(self):
@@ -225,8 +220,7 @@ def test_aplicar_cambios_sin_solicitudes_no_modifica_jugadores():
     assert director._cambios_pendientes == {10: None, 20: None}
 
 
-@pytest.mark.asyncio
-async def test_entretiempo_notifica_aplica_cambios_y_espera_sin_avanzar_ticks(
+def test_entretiempo_notifica_aplica_cambios_y_espera_sin_avanzar_ticks(
     monkeypatch,
 ):
     director = crear_director()
@@ -240,17 +234,15 @@ async def test_entretiempo_notifica_aplica_cambios_y_espera_sin_avanzar_ticks(
         broadcast,
     )
     monkeypatch.setattr(modulo.asyncio, "sleep", sleep)
-    monkeypatch.setattr(
-        modulo,
-        "crear_mensaje_entretiempo",
-        Mock(return_value={"evento": "entretiempo"}),
-    )
 
-    await director.entretiempo(1)
+
+    asyncio.run(director.entretiempo(1))
 
     broadcast.assert_awaited_once_with(
         director._estado.partido_id,
-        {"evento": "entretiempo"},
+        {"evento": "entretiempo", "cambios": [{"sale": 101, "entra": 103, "club_id": 10,
+            "sale_dorsal": None, "sale_nombre": None,
+            "entra_dorsal": None, "entra_nombre": None}]},
     )
     sleep.assert_awaited_once_with(
         modulo.DURACION_ENTRETIEMPO_SEGUNDOS
@@ -261,8 +253,7 @@ async def test_entretiempo_notifica_aplica_cambios_y_espera_sin_avanzar_ticks(
     assert director._cambios_pendientes[10] is None
 
 
-@pytest.mark.asyncio
-async def test_jugar_distribuye_todos_los_ticks_y_ejecuta_tres_entretiempos(
+def test_jugar_distribuye_todos_los_ticks_y_ejecuta_tres_entretiempos(
     monkeypatch,
 ):
     director = crear_director(total_ticks=10)
@@ -290,7 +281,7 @@ async def test_jugar_distribuye_todos_los_ticks_y_ejecuta_tres_entretiempos(
     monkeypatch.setattr(director, "entretiempo", entretiempo)
     monkeypatch.setattr(modulo.asyncio, "sleep", AsyncMock())
 
-    await director.jugar()
+    asyncio.run(director.jugar())
 
     assert ejecutar_tick.await_count == 10
     assert entretiempo.await_args_list == [
@@ -308,12 +299,11 @@ async def test_jugar_distribuye_todos_los_ticks_y_ejecuta_tres_entretiempos(
     )
 
 
-@pytest.mark.asyncio
-async def test_jugar_no_permite_iniciar_el_mismo_partido_dos_veces(
+def test_jugar_no_permite_iniciar_el_mismo_partido_dos_veces(
     monkeypatch,
 ):
     director = crear_director()
     director._iniciado = True
 
     with pytest.raises(ValueError, match="ya empezó"):
-        await director.jugar()
+        asyncio.run(director.jugar())

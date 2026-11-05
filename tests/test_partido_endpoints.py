@@ -6,15 +6,26 @@ import pytest
 from fastapi import HTTPException
 
 from Src.endpoints.partido_endpoints import (
+    cambiar_comportamiento_en_partido_endpoint,
     invitar_amistoso,
     rechazar_partido_amistoso,
     unirse_a_amistoso,
 )
 from Src.schemas.partido_schemas import (
+    CambiarComportamientoRequest,
     CrearAmistosoRequest,
     JugadorSeleccionRequest,
     SeleccionClubRequest,
     UnirseAmistosoRequest,
+)
+from Src.services.comportamiento_partido_service import (
+    AccesoJugadorDenegadoError,
+    ComportamientoNoDisponibleError,
+    ErrorDeCargaEnPartidoError,
+    JugadorNoEnPartidoError,
+    JugadorNoTitularError,
+    PartidoNoEnEjecucionError,
+    PartidoNoExisteError,
 )
 from Src.services.partido_service import (
     RequisitosAmistosoNoCumplidosError,
@@ -222,12 +233,12 @@ def test_rechazar_amistoso_notifica_solo_al_club_creador():
 
 def test_rechazar_amistoso_devuelve_404_si_no_existe():
     with patch(
-        "Src.endpoints.partido_endpoints.rechazar_partido",  
+        "Src.endpoints.partido_endpoints.rechazar_partido",
         side_effect=AmistosoNoExisteError("El partido amistoso no existe"),
     ):
         with pytest.raises(HTTPException) as error:
             asyncio.run(
-                rechazar_partido_amistoso(  
+                rechazar_partido_amistoso(
                     partido_id=999,
                     usuario_id=2,
                     db=MagicMock(),
@@ -236,3 +247,74 @@ def test_rechazar_amistoso_devuelve_404_si_no_existe():
 
     assert error.value.status_code == 404
     assert error.value.detail == "El partido amistoso no existe"
+
+
+@pytest.fixture
+def datos_cambiar_comportamiento():
+    return CambiarComportamientoRequest(
+        jugador=5,
+        comportamiento=20,
+    )
+
+
+@pytest.mark.parametrize(
+    "excepcion, status_esperado",
+    [
+        (PartidoNoExisteError("El partido no existe"), 404),
+        (PartidoNoEnEjecucionError("El partido no está en ejecución"), 409),
+        (AccesoJugadorDenegadoError("No puedes modificar este jugador"), 403),
+        (JugadorNoEnPartidoError("El jugador no participa"), 422),
+        (JugadorNoTitularError("El jugador no es titular"), 422),
+        (ComportamientoNoDisponibleError("No disponible"), 422),
+        (ErrorDeCargaEnPartidoError("Carga fallida"), 422),
+    ],
+)
+def test_cambiar_comportamiento_traduce_excepciones(
+    datos_cambiar_comportamiento,
+    excepcion,
+    status_esperado,
+):
+    db = MagicMock()
+
+    with patch(
+        "Src.endpoints.partido_endpoints.cambiar_comportamiento_en_partido",
+        side_effect=excepcion,
+    ):
+        with pytest.raises(HTTPException) as error:
+            asyncio.run(
+                cambiar_comportamiento_en_partido_endpoint(
+                    partido_id=7,
+                    datos=datos_cambiar_comportamiento,
+                    usuario_id=1,
+                    db=db,
+                )
+            )
+
+    assert error.value.status_code == status_esperado
+    assert error.value.detail == excepcion.args[0]
+
+
+def test_cambiar_comportamiento_devuelve_202_cuando_es_exitoso(
+    datos_cambiar_comportamiento,
+):
+    db = MagicMock()
+    resultado_esperado = {
+        "jugador_id": 100,
+        "comportamiento_id": 20,
+    }
+
+    with patch(
+        "Src.endpoints.partido_endpoints.cambiar_comportamiento_en_partido",
+        return_value=resultado_esperado,
+    ) as servicio_mock:
+        respuesta = asyncio.run(
+            cambiar_comportamiento_en_partido_endpoint(
+                partido_id=7,
+                datos=datos_cambiar_comportamiento,
+                usuario_id=1,
+                db=db,
+            )
+        )
+
+    servicio_mock.assert_called_once_with(db, 7, datos_cambiar_comportamiento, 1)
+    assert respuesta == resultado_esperado
