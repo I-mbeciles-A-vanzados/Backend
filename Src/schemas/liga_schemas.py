@@ -38,17 +38,6 @@ class LigaResponse(BaseModel):
     estado: str
 
 
-class JugadorAlineacionResponse(BaseModel):
-    jugador_id: int
-    nombre_jugador: str
-    id_comportamiento: int | None = None
-
-
-class AlineacionResponse(BaseModel):
-    liga_id: int
-    club_id: int
-    titulares: list[JugadorAlineacionResponse]
-    suplentes: list[JugadorAlineacionResponse]
 class ClubEnLigaResponse(BaseModel):
     id: int
     nombre: str
