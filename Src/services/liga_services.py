@@ -12,7 +12,6 @@ from ..models.ligas import ClubesEnLiga, EstadoLiga, Liga, SeleccionLiga
 from ..schemas.liga_schemas import CrearLigaRequest, UnirseLigaRequest
 
 logger = logging.getLogger(__name__)
-
 class DatosLigaInvalidosError(Exception):
     pass
 
@@ -520,8 +519,6 @@ def abandonar_liga(liga_id: int, club_id: int, usuario_id: int, db: Session):
     except SQLAlchemyError as error:
         db.rollback()
         raise DatosLigaInvalidosError("No se pudo abandonar la liga") from error
-
-
 def iniciar_liga(
     liga_id: int,
     usuario_id: int,
@@ -593,6 +590,37 @@ def iniciar_liga(
     except Exception:
         db.rollback()
         raise
+
+
+def obtener_clubes_de_liga(liga_id: int, db: Session) -> dict:
+    # Verificar que la liga exista.
+    liga = db.get(Liga, liga_id)
+
+    if liga is None:
+        raise LigaNoExisteError("La liga no existe")
+
+    # Obtener los clubes inscriptos en la liga.
+    clubes = (
+        db.query(Club)
+        .join(
+            ClubesEnLiga,
+            ClubesEnLiga.club_id == Club.id,
+        )
+        .filter(ClubesEnLiga.liga_id == liga_id)
+        .order_by(Club.id.asc())
+        .all()
+    )
+
+    return {
+        "clubes_liga": [
+            {
+                "id": club.id,
+                "nombre": club.nombre_club,
+                "avatar": club.avatar,
+            }
+            for club in clubes
+        ]
+    }
    
 
 def generar_fixture_tras_inicio(liga_id: int) -> None:

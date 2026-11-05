@@ -18,12 +18,17 @@ Colaboradores:
 """
 
 import asyncio
+import logging
 from typing import Mapping
 
 from ..engine.motor_de_juego import Gol, MotorDeJuego
 from ..cerebro.percepcion import constantes_de, percepcion_de
 from ..cerebro.cerebro_jugador import CerebroLocal
 from ..modelos.estado_partido import EstadoPartido
+from ..partidos_activos import (
+    eliminar as eliminar_partido_activo,
+    registrar as registrar_partido_activo,
+)
 
 from ...ws.websocket_partido_mensajes import (
     crear_mensaje_gol,
@@ -33,6 +38,7 @@ from ...ws.websocket_partido_mensajes import (
 )
 from ...ws.websocket_manager import websocket_manager
 
+logger = logging.getLogger(__name__)
 
 TIMEOUT_INICIO_PARTIDO_SEGUNDOS = 5
 
@@ -54,6 +60,8 @@ class DirectorDelPartido:
         total_ticks_partido: int,
         posicion_pelota_saque,
         posiciones_jugadores_saque: Mapping[int, object],
+        selecciones_por_jugador: Mapping[int, int] | None = None,
+        guardar_cambios=None,
     ):
         """
         posicion_pelota_saque:
@@ -105,6 +113,15 @@ class DirectorDelPartido:
         self._total_ticks_partido = total_ticks_partido
         self._saque_pelota = posicion_pelota_saque
         self._saque_jugadores = dict(posiciones_jugadores_saque)
+        self._selecciones_por_jugador = dict(selecciones_por_jugador or {
+            jugador.id_jugador: jugador.id_jugador
+            for equipo in estado.equipos
+            for jugador in equipo.jugadores
+        })
+        self._guardar_cambios = guardar_cambios
+        self._ultimo_entretiempo = 0
+        self._finalizado = False
+        self._error_partido = None
 
         # Cada club tiene como máximo una sustitución pendiente.
         # El valor es (id_titular, id_suplente) o None.
@@ -117,11 +134,24 @@ class DirectorDelPartido:
 
         self._iniciado = False
 
+    @property
+    def estado(self) -> EstadoPartido:
+        """Devuelve el estado del partido en ejecución."""
+        return self._estado
+
     # ------------------------------------------------------------------
     # API pública
     # ------------------------------------------------------------------
 
     async def jugar(self) -> None:
+        if self._iniciado:
+            raise ValueError("el partido ya empezó")
+        try:
+            await self._jugar()
+        finally:
+            eliminar_partido_activo(self._estado.partido_id)
+
+    async def _jugar(self) -> None:
         """
         Ejecuta el partido en cuatro tiempos separados por tres
         entretiempos.
@@ -134,6 +164,7 @@ class DirectorDelPartido:
             raise ValueError("el partido ya empezó")
 
         self._iniciado = True
+        registrar_partido_activo(self._estado.partido_id, self)
 
         # 1. Notificar el inicio del partido.
         mensaje_inicio = crear_mensaje_inicio_partido(
@@ -180,9 +211,19 @@ class DirectorDelPartido:
 
             # Después de los tiempos 1, 2 y 3 hay un entretiempo.
             if indice_tiempo < CANTIDAD_TIEMPOS - 1:
-                await self.entretiempo(
-                    numero_entretiempo=indice_tiempo + 1
-                )
+                try:
+                    await self.entretiempo(
+                        numero_entretiempo=indice_tiempo + 1
+                    )
+                except Exception as error:
+                    self._error_partido = str(error)
+                    logger.exception(
+                        "No se pudo completar el entretiempo del partido %s",
+                        self._estado.partido_id,
+                    )
+                    return
+
+        self._finalizado = True
 
         # 4. Notificar la finalización del partido.
         mensaje_finalizacion = (
@@ -212,6 +253,9 @@ class DirectorDelPartido:
             - El jugador que sale sea titular.
             - El jugador que entra sea suplente.
         """
+        if self._finalizado or self._ultimo_entretiempo >= 3:
+            raise ValueError("No quedan entretiempos para aplicar el cambio")
+
         if id_club not in self._cambios_pendientes:
             raise ValueError(
                 f"El club {id_club} no participa en este partido"
@@ -220,7 +264,7 @@ class DirectorDelPartido:
         equipo = next(
             equipo
             for equipo in self._estado.equipos
-            if equipo.club_id == id_club
+            if equipo.id_club == id_club
         )
 
         jugadores = {
@@ -264,29 +308,25 @@ class DirectorDelPartido:
         self,
         numero_entretiempo: int,
     ) -> None:
-        """
-        Gestiona un entretiempo.
+        if numero_entretiempo <= self._ultimo_entretiempo:
+            return
+        if (
+            numero_entretiempo != self._ultimo_entretiempo + 1
+            or numero_entretiempo > 3
+        ):
+            raise ValueError("Número de entretiempo inválido")
 
-        Notifica al frontend, aplica las sustituciones pendientes
-        y espera antes de reanudar el juego.
-
-        No procesa ticks ni reinicia el estado del partido.
-        """
-        # 1. Notificar el comienzo del entretiempo.
-        """mensaje = crear_mensaje_entretiempo(
-            self._estado,
-            numero_entretiempo,
-        )
+        cambios = self._aplicar_cambios_solicitados()
+        self._ultimo_entretiempo = numero_entretiempo
 
         await websocket_manager.broadcast_a_partido(
             self._estado.partido_id,
-            mensaje,
-        )"""
+            {
+                "evento": "entretiempo",
+                "cambios": cambios,
+            },
+        )
 
-        # 2. Aplicar las sustituciones pendientes.
-        self._aplicar_cambios_solicitados()
-
-        # 3. Esperar sin avanzar el reloj deportivo.
         await asyncio.sleep(
             DURACION_ENTRETIEMPO_SEGUNDOS
         )
@@ -352,50 +392,54 @@ class DirectorDelPartido:
     # Métodos internos
     # ------------------------------------------------------------------
 
-    def _aplicar_cambios_solicitados(self) -> None:
-        """
-        Aplica las sustituciones pendientes durante el entretiempo.
-
-        Las solicitudes se validan al registrarse, por lo que aquí
-        no se vuelven a validar los jugadores ni su titularidad.
-
-        Después de aplicar los cambios, las entradas del caché
-        se conservan y sus valores vuelven a None.
-        """
+    def _aplicar_cambios_solicitados(self) -> list[dict]:
+        """Aplica cambios y devuelve los datos para anunciarlos al frontend."""
+        preparados = []
+        cambios = []
+        cambios_para_guardar = []
         for id_club, cambio in self._cambios_pendientes.items():
             if cambio is None:
                 continue
+            sale, entra = cambio
+            equipo = next(e for e in self._estado.equipos if e.id_club == id_club)
+            titular = equipo.jugador(sale)
+            suplente = equipo.jugador(entra)
 
-            id_titular, id_suplente = cambio
+            if not titular.es_titular or suplente.es_titular:
+                raise ValueError("Roles inválidos para la sustitución")
+            if titular.id_comportamiento is None or titular.comportamiento_cargado is None:
+                raise ValueError("El nuevo titular necesita comportamiento")
 
-            equipo = next(
-                equipo
-                for equipo in self._estado.equipos
-                if equipo.club_id == id_club
-            )
-
-            jugadores = {
-                jugador.id_jugador: jugador
-                for jugador in equipo.jugadores
+            preparados.append((titular, suplente, self._saque_jugadores[sale]))
+            cambio_publico = {
+                "sale": self._selecciones_por_jugador[sale],
+                "entra": self._selecciones_por_jugador[entra],
+                "club_id": id_club,
+                "sale_dorsal": titular.dorsal,
+                "sale_nombre": titular.nombre_jugador,
+                "entra_dorsal": suplente.dorsal,
+                "entra_nombre": suplente.nombre_jugador,
             }
+            cambios.append(cambio_publico)
+            cambios_para_guardar.append({
+                "sale": cambio_publico["sale"],
+                "entra": cambio_publico["entra"],
+                "id_comportamiento": titular.id_comportamiento,
+            })
 
-            titular = jugadores[id_titular]
-            suplente = jugadores[id_suplente]
 
-            # Actualizar la titularidad.
-            titular.es_titular = False
-            suplente.es_titular = True
+        if cambios and self._guardar_cambios is not None:
+            self._guardar_cambios(cambios_para_guardar)
 
-            # Transferir el comportamiento al nuevo titular.
-            suplente.cambiar_comportamiento(
-                titular.id_comportamiento,
-                titular.comportamiento_cargado,
-            )
-            titular.cambiar_comportamiento(None, None)
+        for titular, suplente, posicion_saque in preparados:
+            sale, entra = titular.id_jugador, suplente.id_jugador
+            titular.reemplazar_por(suplente)
+            self._saque_jugadores[sale] = (0, 0)
+            self._saque_jugadores[entra] = posicion_saque
 
-        # Limpiar las solicitudes sin eliminar las claves de los clubes.
         for id_club in self._cambios_pendientes:
             self._cambios_pendientes[id_club] = None
+        return cambios
 
     @staticmethod
     def _ids_titulares_de(estado) -> list:

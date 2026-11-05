@@ -6,7 +6,9 @@ import pytest
 from Src.partido.cerebro.contexto_ejecucion import Intencion
 from Src.partido.direccion.director_del_partido import DirectorDelPartido
 from Src.partido.engine.motor_de_juego import Gol
+from Src.partido.partidos_activos import obtener
 from Src.ws.websocket_manager import websocket_manager
+from Src.partido.direccion import director_del_partido as modulo_director
 
 
 class CerebroQuieto:
@@ -36,6 +38,27 @@ class MotorDeEventos:
         self.llamadas.append((estado, intenciones))
         return self.eventos
 
+def nombres_eventos(enviar):
+    return [
+        llamada.args[1].get("event")
+        or llamada.args[1].get("evento")
+        for llamada in enviar.await_args_list
+    ]
+
+
+
+@pytest.fixture(autouse=True)
+def duraciones_de_prueba(monkeypatch):
+    monkeypatch.setattr(
+        modulo_director,
+        "DURACION_TICK_SEGUNDOS",
+        0,
+    )
+    monkeypatch.setattr(
+        modulo_director,
+        "DURACION_ENTRETIEMPO_SEGUNDOS",
+        0,
+    )
 
 def crear_director(
     estado_partido,
@@ -78,15 +101,19 @@ def test_jugar_espera_y_envia_todos_los_eventos_del_partido(
         total_ticks_partido=1,
     )
 
+    assert obtener(estado_partido.partido_id) is None
+
     asyncio.run(director.jugar())
 
-    assert [
-        llamada.args[1]["evento"]
-        for llamada in enviar.await_args_list
-    ] == [
+    assert obtener(estado_partido.partido_id) is None
+
+    assert nombres_eventos(enviar) == [
         "inicio_partido",
         "gol",
         "tick",
+        "entretiempo",
+        "entretiempo",
+        "entretiempo",
         "partido_finalizado",
     ]
 
@@ -206,13 +233,13 @@ def test_jugar_ejecuta_la_cantidad_configurada_de_ticks(
 
     asyncio.run(director.jugar())
 
-    assert [
-        llamada.args[1]["evento"]
-        for llamada in enviar.await_args_list
-    ] == [
+    assert nombres_eventos(enviar) == [
         "inicio_partido",
         "tick",
+        "entretiempo",
         "tick",
+        "entretiempo",
+        "entretiempo",
         "partido_finalizado",
     ]
 
@@ -246,15 +273,85 @@ def test_jugar_no_permite_iniciar_dos_veces(
     ):
         asyncio.run(director.jugar())
 
-    assert [
-        llamada.args[1]["evento"]
-        for llamada in enviar.await_args_list
-    ] == [
-        "inicio_partido",
-        "partido_finalizado",
-    ]
+    assert obtener(estado_partido.partido_id) is None
+
+    assert nombres_eventos(enviar) == [
+    "inicio_partido",
+    "entretiempo",
+    "entretiempo",
+    "entretiempo",
+    "partido_finalizado",
+]
 
     assert motor.llamadas == []
+
+
+def test_jugar_limpia_el_estado_si_el_motor_falla(
+    estado_partido,
+    monkeypatch,
+):
+    enviar = AsyncMock()
+    monkeypatch.setattr(
+        websocket_manager,
+        "broadcast_a_partido",
+        enviar,
+    )
+
+    class MotorRoto:
+        def resolver(self, estado, intenciones):
+            raise RuntimeError("fallo forzado")
+
+    director = crear_director(
+        estado_partido,
+        MotorRoto(),
+        total_ticks_partido=1,
+    )
+
+    with pytest.raises(RuntimeError, match="fallo forzado"):
+        asyncio.run(director.jugar())
+
+    assert obtener(estado_partido.partido_id) is None
+
+
+def test_el_estado_esta_disponible_en_el_registro_durante_la_ejecucion(
+    estado_partido,
+    monkeypatch,
+):
+    enviar = AsyncMock()
+    monkeypatch.setattr(
+        websocket_manager,
+        "broadcast_a_partido",
+        enviar,
+    )
+
+    estados_durante_tick = []
+    ejecutar_tick_original = DirectorDelPartido.ejecutar_tick
+
+    async def ejecutar_tick_y_capturar(self):
+        estados_durante_tick.append(
+            obtener(self._estado.partido_id)
+        )
+        await ejecutar_tick_original(self)
+
+    monkeypatch.setattr(
+        DirectorDelPartido,
+        "ejecutar_tick",
+        ejecutar_tick_y_capturar,
+    )
+
+    director = crear_director(
+        estado_partido,
+        MotorDeEventos([Gol(id_club=1)]),
+        total_ticks_partido=1,
+    )
+
+    asyncio.run(director.jugar())
+
+    assert len(estados_durante_tick) == 1
+    assert estados_durante_tick[0] is director
+    assert estados_durante_tick[0].estado is estado_partido
+    assert estados_durante_tick[0].estado.jugador(1).id_jugador == 1
+    assert obtener(estado_partido.partido_id) is None
 
 
 def test_constructor_rechaza_posiciones_de_saque_incompletas(
