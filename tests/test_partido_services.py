@@ -12,6 +12,7 @@ from Src.schemas.partido_schemas import (
 )
 from Src.services.partido_service import (
     RequisitosAmistosoNoCumplidosError,
+    _posicion_inicial_titular,
     unirse_amistoso,
     crear_amistoso,
     AmistosoNoExisteError,
@@ -38,6 +39,22 @@ def datos_amistoso():
             ],
         ),
     )
+
+
+@pytest.mark.parametrize(
+    ("es_creador", "posiciones"),
+    [
+        (True, ((10, 15), (20, 25), (10, 35))),
+        (False, ((90, 15), (80, 25), (90, 35))),
+    ],
+)
+def test_formacion_inicial_de_titulares_es_triangular(es_creador, posiciones):
+    obtenidas = tuple(
+        _posicion_inicial_titular(indice, es_creador)
+        for indice in range(3)
+    )
+
+    assert obtenidas == posiciones
 
 
 def preparar_db_valida():

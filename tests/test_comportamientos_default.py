@@ -57,25 +57,74 @@ def test_buscar_la_pelota_patea_hacia_el_arco_rival_cuando_puede():
                    constantes=CONSTANTES_INVERTIDAS) == Intencion("patear", "atrás", 100)
 
 
-@pytest.mark.parametrize("mi, esperado", [
-    ((10, 10), "adelante"),
-    ((100, 10), "abajo"),
-    ((100, 40), "arriba"),
-])
-def test_ir_al_arco(mi, esperado):
-    assert decidir("Ir al arco", mi=mi) == Intencion("mover", esperado, 100)
+def test_defender_el_arco_se_ubica_entre_el_arco_y_el_rival_mas_peligroso():
+    assert decidir(
+        "Defender el arco",
+        mi=(10, 10),
+        companeros=((5, 5), (6, 6)),
+        contrincantes=((30, 15), (60, 25), (80, 40)),
+    ) == Intencion("mover", "adelante", 100)
 
 
-def test_ir_al_arco_invertido_y_ya_en_el_arco():
-    assert decidir("Ir al arco", mi=(90, 25), constantes=CONSTANTES_INVERTIDAS) == Intencion("mover", "atrás", 100)
-    assert decidir("Ir al arco", mi=(100, 25)).tipo == "quieto"
+def test_defender_el_arco_funciona_con_el_equipo_invertido():
+    assert decidir(
+        "Defender el arco",
+        mi=(90, 20),
+        companeros=((70, 15), (75, 15)),
+        contrincantes=((70, 15), (50, 25), (20, 40)),
+        constantes=CONSTANTES_INVERTIDAS,
+    ) == Intencion("mover", "atrás", 100)
 
 
-@pytest.mark.parametrize("mi, esperado", [
-    ((10, 10), "adelante"),
-    ((80, 10), "atrás"),
-    ((50, 5), "abajo"),
-    ((50, 45), "arriba"),
-])
-def test_ir_al_mediocampo(mi, esperado):
-    assert decidir("Ir al mediocampo", mi=mi) == Intencion("mover", esperado, 100)
+def test_defender_el_arco_se_desplaza_si_un_companero_ya_cubre_el_objetivo():
+    assert decidir(
+        "Defender el arco",
+        mi=(15, 20),
+        companeros=((15, 20), (5, 5)),
+        contrincantes=((30, 15), (60, 25), (80, 40)),
+    ) == Intencion("mover", "abajo", 100)
+
+
+def test_desmarcarse_se_separa_del_companero_mas_cercano_a_la_pelota():
+    assert decidir(
+        "Desmarcarse para recibir",
+        mi=(40, 20),
+        pelota=(50, 25),
+        companeros=((51, 25), (10, 10)),
+    ) == Intencion("mover", "adelante", 100)
+
+def test_desmarcarse_funciona_con_el_equipo_invertido_y_en_el_otro_costado():
+    assert decidir(
+        "Desmarcarse para recibir",
+        mi=(41, 30),
+        pelota=(50, 25),
+        companeros=((49, 25), (10, 10)),
+        constantes=CONSTANTES_INVERTIDAS,
+    ) == Intencion("mover", "abajo", 100)
+
+
+def test_desmarcarse_sale_de_la_posicion_del_companero_para_evitar_superponerse():
+    assert decidir(
+        "Desmarcarse para recibir",
+        mi=(40, 20),
+        pelota=(50, 25),
+        companeros=((51, 25), (10, 10)),
+    ) == Intencion("mover", "adelante", 100)
+
+
+def test_desmarcarse_busca_la_pelota_al_llegar_a_la_posicion_libre():
+    assert decidir(
+        "Desmarcarse para recibir",
+        mi=(48, 28),
+        pelota=(60, 28),
+        companeros=((40, 20), (10, 10)),
+    ) == Intencion("mover", "adelante", 100)
+
+
+def test_desmarcarse_patea_al_tener_la_pelota_al_alcance():
+    assert decidir(
+        "Desmarcarse para recibir",
+        mi=(48, 28),
+        pelota=(49, 28),
+        companeros=((40, 20), (10, 10)),
+    ) == Intencion("patear", "adelante", 100)

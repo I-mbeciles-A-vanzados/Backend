@@ -27,6 +27,8 @@ class MotorDeEventos:
         self.llamadas.append((estado, intenciones))
         return self.eventos
 
+    def sincronizar_estado(self, estado):
+        self.estado_sincronizado = estado
 
 def crear_director(estado_partido, motor, cerebro=None, total_ticks_partido=0,
                    posiciones_jugadores_saque=None):
@@ -50,9 +52,10 @@ def test_jugar_espera_y_envia_todos_los_eventos_del_partido(estado_partido, monk
     enviar = AsyncMock()
     monkeypatch.setattr(websocket_manager, "broadcast_a_partido", enviar)
     estado_partido.fijar_movimiento_pelota(1, 0, 3)
+    motor = MotorDeEventos([Gol(id_club=1)])
     director = crear_director(
         estado_partido,
-        MotorDeEventos([Gol(id_club=1)]),
+        motor,
         total_ticks_partido=1,
     )
 
@@ -71,6 +74,7 @@ def test_jugar_espera_y_envia_todos_los_eventos_del_partido(estado_partido, monk
     assert estado_partido.goles_de(1) == 1
     assert estado_partido.movimiento_pelota == (0, 0, 0)
     assert estado_partido.tick_actual == 1
+    assert motor.estado_sincronizado is estado_partido
 
 
 def test_ejecutar_tick_decide_por_titular_y_publica_sin_gol(

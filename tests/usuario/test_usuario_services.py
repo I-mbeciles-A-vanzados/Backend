@@ -137,13 +137,13 @@ def test_obtener_comportamientos_devuelve_defaults_si_no_hay_comportamientos_pro
         SimpleNamespace(
             id=2,
             id_usuario=0,
-            nombre="Ir al arco",
+            nombre="Defender el arco",
             codigo="def comportamiento(): pass",
         ),
         SimpleNamespace(
             id=3,
             id_usuario=0,
-            nombre="Ir al mediocampo",
+            nombre="Apoyar al compañero",
             codigo="def comportamiento(): pass",
         ),
     ]
