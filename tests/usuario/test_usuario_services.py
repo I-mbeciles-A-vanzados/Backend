@@ -5,6 +5,8 @@ from argon2 import PasswordHasher
 from types import SimpleNamespace
 
 from Src.models.comportamiento import Comportamiento
+from Src.models.jugador import Jugador
+from Src.models.ligas import ClubesEnLiga, Liga, SeleccionLiga
 from Src.models.usuario import Usuario
 from Src.schemas.usuario_schemas import RegistroUsuario, LoginUsuario
 from Src.services.usuario_services import (
@@ -106,23 +108,32 @@ def test_login_usuario_lanza_error_si_la_contrasena_no_coincide():
     with pytest.raises(CredencialesInvalidasError):
         login_usuario(datos_login, db)
 
-def test_obtener_comportamientos_devuelve_los_comportamientos_propios():
+def test_obtener_comportamientos_devuelve_comportamientos_propios_y_defaults():
     db = MagicMock()
 
     propios = [
         SimpleNamespace(
-            id=10,
+            id=4,
             id_usuario=1,
             nombre="Comportamiento propio",
             codigo="def comportamiento(): pass",
         )
     ]
+    defaults = [
+        SimpleNamespace(
+            id=1,
+            id_usuario=0,
+            nombre="Buscar la pelota y patear",
+            codigo="def comportamiento(): pass",
+        )
+    ]
 
-    db.query.return_value.filter.return_value.order_by.return_value.all.return_value = propios
+    disponibles = defaults + propios
+    db.query.return_value.filter.return_value.order_by.return_value.all.return_value = disponibles
 
     resultado = obtener_comportamientos_disponibles(1, db)
 
-    assert resultado == propios
+    assert resultado == disponibles
 
 def test_obtener_comportamientos_devuelve_defaults_si_no_hay_comportamientos_propios():
     db = MagicMock()
@@ -143,21 +154,12 @@ def test_obtener_comportamientos_devuelve_defaults_si_no_hay_comportamientos_pro
         SimpleNamespace(
             id=3,
             id_usuario=0,
-            nombre="Apoyar al compañero",
+            nombre="Desmarcarse para recibir",
             codigo="def comportamiento(): pass",
         ),
     ]
 
-    consulta_propios = MagicMock()
-    consulta_propios.filter.return_value.order_by.return_value.all.return_value = []
-
-    consulta_defaults = MagicMock()
-    consulta_defaults.filter.return_value.order_by.return_value.all.return_value = defaults
-
-    db.query.side_effect = [
-        consulta_propios,
-        consulta_defaults,
-    ]
+    db.query.return_value.filter.return_value.order_by.return_value.all.return_value = defaults
 
     resultado = obtener_comportamientos_disponibles(1, db)
 
@@ -169,16 +171,7 @@ def test_obtener_comportamientos_devuelve_defaults_si_no_hay_comportamientos_pro
 def test_obtener_comportamientos_devuelve_lista_vacia_si_no_hay_propios_ni_defaults():
     db = MagicMock()
 
-    consulta_propios = MagicMock()
-    consulta_propios.filter.return_value.order_by.return_value.all.return_value = []
-
-    consulta_defaults = MagicMock()
-    consulta_defaults.filter.return_value.order_by.return_value.all.return_value = []
-
-    db.query.side_effect = [
-        consulta_propios,
-        consulta_defaults,
-    ]
+    db.query.return_value.filter.return_value.order_by.return_value.all.return_value = []
 
     resultado = obtener_comportamientos_disponibles(1, db)
 

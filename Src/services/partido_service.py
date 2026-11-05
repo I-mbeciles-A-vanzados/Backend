@@ -2,12 +2,16 @@ from sqlalchemy import update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from ..config.bd import SessionLocal
 from ..models.club import Club
 from ..models.comportamiento import Comportamiento
 from ..models.jugador import Jugador
 from ..models.partido import Partido, SeleccionPartido
 from ..schemas.partido_schemas import CrearAmistosoRequest, UnirseAmistosoRequest
-from ..partido.cerebro.comportamiento.cargador import cargar_comportamiento
+from ..partido.cerebro.comportamiento.cargador import (
+    ErrorDeCargaDeComportamiento,
+    cargar_comportamiento,
+)
 from ..partido.cerebro.comportamiento.primitivas import PRIMITIVAS
 from ..partido.cerebro.cerebro_jugador import CerebroLocal
 from ..partido.direccion.director_del_partido import DirectorDelPartido
@@ -16,6 +20,7 @@ from ..partido.modelos.cancha import Cancha
 from ..partido.modelos.equipo_en_partido import EquipoEnPartido
 from ..partido.modelos.estado_partido import EstadoPartido
 from ..partido.modelos.jugador_en_partido import JugadorEnPartido, Pacss
+from .cambio_partido_service import guardar_cambios_aplicados
 
 
 FORMACION_CREADOR = ((10, 15), (20, 25), (10, 35))
@@ -40,6 +45,11 @@ class AmistosoNoDisponibleError(Exception):
 
 class AccesoAmistosoDenegadoError(Exception):
     pass
+
+
+class ErrorDeCargaEnPartidoError(Exception):
+    pass
+
 
 def crear_amistoso(datos: CrearAmistosoRequest, usuario_id: int, db: Session) -> Partido:
     club_creador = db.get(Club, datos.id_creador)
@@ -231,17 +241,26 @@ def unirse_amistoso(
                     id_comportamiento=jugador.id_comportamiento,
                 )
             )
-        db.commit()
-        db.refresh(partido)
+
+        db.flush()
+        director = _crear_director(partido, db)
     except AmistosoNoDisponibleError:
         raise
+    except ErrorDeCargaDeComportamiento as error:
+        db.rollback()
+        raise ErrorDeCargaEnPartidoError(
+            "No se pudo cargar uno de los comportamientos del partido"
+        ) from error
     except SQLAlchemyError as error:
         db.rollback()
         raise RequisitosAmistosoNoCumplidosError(
             "No se pudo guardar la selección del amistoso"
         ) from error
 
-    return _crear_director(partido, db)
+    db.commit()
+    db.refresh(partido)
+
+    return director
 
 
 def _validar_seleccion(
@@ -302,16 +321,15 @@ def _crear_director(partido: Partido, db: Session) -> DirectorDelPartido:
         ).all()
     }
 
-    asignaciones = {}
     equipos = []
     for club_id, arco_propio, arco_contrincante in (
         (partido.club_creador_id, Cancha.arco_izquierdo, Cancha.arco_derecho),
         (partido.club_invitado_id, Cancha.arco_derecho, Cancha.arco_izquierdo),
     ):
+        club = db.get(Club, club_id)
         jugadores_del_club = [s for s in selecciones if s.club_id == club_id]
         en_partido = []
         indice_titular = 0
-        indice_suplente = 0
         for seleccion in jugadores_del_club:
             jugador = jugadores[seleccion.jugador_id]
             if seleccion.es_titular:
@@ -320,9 +338,13 @@ def _crear_director(partido: Partido, db: Session) -> DirectorDelPartido:
                     club_id == partido.club_creador_id,
                 )
                 indice_titular += 1
+                comportamiento_cargado = cargar_comportamiento(
+                    seleccion.id_comportamiento,
+                    PRIMITIVAS,
+                )
             else:
                 posicion_inicial = (0, 0)
-                indice_suplente += 1
+                comportamiento_cargado = None
             en_partido.append(JugadorEnPartido(
                 id_jugador=jugador.id,
                 pacss=Pacss(
@@ -335,22 +357,18 @@ def _crear_director(partido: Partido, db: Session) -> DirectorDelPartido:
                 posicion_inicial=posicion_inicial,
                 es_titular=seleccion.es_titular,
                 id_comportamiento=seleccion.id_comportamiento,
+                comportamiento_cargado=comportamiento_cargado,
                 dorsal=jugador.dorsal,
                 nombre_jugador=jugador.nombre_jugador,
+                seleccion_partido_id=seleccion.id,
             ))
-            if seleccion.es_titular:
-                comportamiento = db.get(Comportamiento, seleccion.id_comportamiento)
-                asignaciones[jugador.id] = cargar_comportamiento(
-                    comportamiento.codigo,
-                    comportamiento.id,
-                    comportamiento.nombre,
-                    PRIMITIVAS,
-                )
         equipos.append(EquipoEnPartido(
             club_id,
             en_partido,
             arco_propio,
             arco_contrincante,
+            club.nombre_club,
+            club.avatar,
         ))
 
     estado = EstadoPartido(equipos[0], equipos[1], Cancha.mediocampo, partido.id)
@@ -359,11 +377,21 @@ def _crear_director(partido: Partido, db: Session) -> DirectorDelPartido:
         for equipo in equipos
         for jugador in equipo.jugadores
     }
+
+    def guardar_cambios(cambios: list[dict]) -> None:
+        with SessionLocal() as db_cambios:
+            guardar_cambios_aplicados(db_cambios, partido.id, cambios)
+
     return DirectorDelPartido(
         estado,
-        CerebroLocal(asignaciones),
+        CerebroLocal(),
         MotorDeJuego(estado),
         total_ticks_partido=600,
         posicion_pelota_saque=Cancha.mediocampo,
         posiciones_jugadores_saque=posiciones_saque,
+        selecciones_por_jugador={
+            seleccion.jugador_id: seleccion.id
+            for seleccion in selecciones
+        },
+        guardar_cambios=guardar_cambios,
     )

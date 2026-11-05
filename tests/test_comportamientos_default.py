@@ -5,7 +5,7 @@ import pytest
 
 from Src.config.comportamientos_default import COMPORTAMIENTOS_DEFAULT
 
-from Src.partido.cerebro.comportamiento.cargador import cargar_comportamiento
+from Src.partido.cerebro.comportamiento.cargador import ComportamientoCargado
 from Src.partido.cerebro.comportamiento.primitivas import PRIMITIVAS
 from Src.partido.cerebro.contexto_ejecucion import ContextoDeEjecucion, Intencion
 
@@ -25,13 +25,6 @@ CONSTANTES_INVERTIDAS = MappingProxyType({
     "POSICION_MEDIOCAMPO": (50, 25),
 })
 
-ID_COMPORTAMIENTOS = {
-    "Buscar la pelota y patear": 1,
-    "Ir al arco": 2,
-    "Ir al mediocampo": 3,
-}
-
-
 def decidir(nombre, mi=(10, 10), pelota=(50, 25), companeros=((5, 5), (6, 6)),
             contrincantes=((90, 5), (90, 25), (90, 45)), constantes=CONSTANTES):
     """Ejecuta el comportamiento una vez y devuelve la Intencion que registró."""
@@ -43,7 +36,9 @@ def decidir(nombre, mi=(10, 10), pelota=(50, 25), companeros=((5, 5), (6, 6)),
         "mi_pacss": PACSS,
         "puede_patear_por_recuperacion": True,
     })
-    cargado = cargar_comportamiento(ID_COMPORTAMIENTOS[nombre], PRIMITIVAS)
+    espacio = {"__builtins__": {}, **PRIMITIVAS}
+    exec(CODIGOS[nombre], espacio)
+    cargado = ComportamientoCargado(1, nombre, espacio["comportamiento"])
     return cargado.ejecutar(ContextoDeEjecucion(percepcion, constantes))
 
 
