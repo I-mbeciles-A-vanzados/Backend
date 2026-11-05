@@ -6,7 +6,7 @@ from ..models.comportamiento import Comportamiento
 from ..models.jugador import Jugador
 from ..models.partido import Partido
 from ..models.ligas import ClubesEnLiga, EstadoLiga, Liga, SeleccionLiga
-from ..schemas.liga_schemas import CambiarAlineacionRequest, CrearLigaRequest, UnirseLigaRequest
+from ..schemas.liga_schemas import CrearLigaRequest, SeleccionClubRequest, UnirseLigaRequest
 class DatosLigaInvalidosError(Exception):
     pass
 
@@ -504,7 +504,7 @@ def abandonar_liga(liga_id: int, club_id: int, usuario_id: int, db: Session):
 def cambiar_alineacion(
     liga_id: int,
     club_id: int,
-    datos: CambiarAlineacionRequest,
+    datos: SeleccionClubRequest,
     usuario_id: int,
     db: Session,
 ) -> dict:
@@ -530,40 +530,36 @@ def cambiar_alineacion(
     if club.id_usuario != usuario_id:
         raise AccesoLigaDenegadoError("El club no pertenece al usuario")
 
-    seleccion_titular = (
-        db.query(SeleccionLiga)
-        .filter(
-            SeleccionLiga.liga_id == liga_id,
-            SeleccionLiga.club_id == club_id,
-            SeleccionLiga.jugador_id == datos.jugador_titular_id,
-        )
-        .first()
-    )
-    seleccion_suplente = (
-        db.query(SeleccionLiga)
-        .filter(
-            SeleccionLiga.liga_id == liga_id,
-            SeleccionLiga.club_id == club_id,
-            SeleccionLiga.jugador_id == datos.jugador_suplente_id,
-        )
-        .first()
-    )
-
-    if seleccion_titular is None or seleccion_suplente is None:
-        raise JugadorNoEncontradoError("Jugador no encontrado en la alineación")
-
-    if seleccion_titular.jugador_id == seleccion_suplente.jugador_id:
-        raise SeleccionInvalidaError("Los jugadores seleccionados son el mismo")
-
-    if not seleccion_titular.es_titular:
-        raise SeleccionInvalidaError("El primer jugador no es titular")
-
-    if seleccion_suplente.es_titular:
-        raise SeleccionInvalidaError("El segundo jugador no es suplente")
+    _validar_seleccion(datos, club_id, usuario_id, db)
 
     try:
-        seleccion_titular.es_titular = False
-        seleccion_suplente.es_titular = True
+        db.query(SeleccionLiga).filter(
+            SeleccionLiga.liga_id == liga_id,
+            SeleccionLiga.club_id == club_id,
+        ).delete(synchronize_session=False)
+
+        for jugador in datos.titulares:
+            db.add(
+                SeleccionLiga(
+                    liga_id=liga_id,
+                    club_id=club_id,
+                    jugador_id=jugador.id_jugador,
+                    es_titular=True,
+                    id_comportamiento=jugador.id_comportamiento,
+                )
+            )
+
+        for jugador in datos.suplentes:
+            db.add(
+                SeleccionLiga(
+                    liga_id=liga_id,
+                    club_id=club_id,
+                    jugador_id=jugador.id_jugador,
+                    es_titular=False,
+                    id_comportamiento=jugador.id_comportamiento,
+                )
+            )
+
         db.commit()
 
         selecciones = (
