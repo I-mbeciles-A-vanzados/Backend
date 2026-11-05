@@ -130,10 +130,10 @@ def test_iniciar_genera_fixture_automaticamente(
 
     lobby.assert_awaited_once_with(
         liga_id,
-        {"event": "liga_iniciada"},
+        {"evento": "liga_iniciada"},
     )
     listado.assert_awaited_once_with(
-        {"event": "liga_iniciada", "liga_id": liga_id},
+        {"evento": "liga_iniciada", "liga_id": liga_id},
     )
 
 

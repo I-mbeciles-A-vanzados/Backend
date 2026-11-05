@@ -70,7 +70,7 @@ def test_broadcast_a_liga_envia_mensaje_a_conectados():
     with patch("Src.ws.websocket_endpoints.websocket_manager", manager):
         with client.websocket_connect("/ws/ligas/5") as websocket:
             mensaje = {
-                "event": "union",
+                "evento": "union",
                 "nuevo_club_id": 99,
                 "nuevo_club_nombre": "Club Nuevo",
                 "avatar": "avatar.png",

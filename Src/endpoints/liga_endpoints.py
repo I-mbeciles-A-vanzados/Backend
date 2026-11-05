@@ -230,7 +230,7 @@ async def notificar_inicio_liga(liga_id: int) -> None:
     try:
         await websocket_manager.broadcast_a_liga(
             liga_id,
-            {"event": "liga_iniciada"},
+            {"evento": "liga_iniciada"},
         )
     except Exception:
         logger.exception(
@@ -241,7 +241,7 @@ async def notificar_inicio_liga(liga_id: int) -> None:
     try:
         await websocket_manager.broadcast(
             {
-                "event": "liga_iniciada",
+                "evento": "liga_iniciada",
                 "liga_id": liga_id,
             }
         )
