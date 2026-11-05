@@ -38,11 +38,6 @@ class LigaResponse(BaseModel):
     estado: str
 
 
-class CambiarAlineacionRequest(BaseModel):
-    jugador_titular_id: int
-    jugador_suplente_id: int
-
-
 class JugadorAlineacionResponse(BaseModel):
     jugador_id: int
     nombre_jugador: str
