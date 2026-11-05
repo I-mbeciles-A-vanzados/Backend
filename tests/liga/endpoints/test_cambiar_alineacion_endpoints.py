@@ -155,22 +155,8 @@ def test_cambiar_alineacion_exitosa(cliente):
         headers=headers_con_token(1),
     )
 
-    assert respuesta.status_code == 200
-    cuerpo = respuesta.json()
-    assert cuerpo["liga_id"] == liga_id
-    assert cuerpo["club_id"] == club_id
-    assert len(cuerpo["titulares"]) == 3
-    assert len(cuerpo["suplentes"]) == 3
-    assert any(j["jugador_id"] == ids_jugadores[3] for j in cuerpo["titulares"])
-    assert any(j["jugador_id"] == ids_jugadores[0] for j in cuerpo["suplentes"])
-    assert any(
-        j["jugador_id"] == ids_jugadores[3] and j["id_comportamiento"] == comportamiento_id
-        for j in cuerpo["titulares"]
-    )
-    assert any(
-        j["jugador_id"] == ids_jugadores[0] and j["id_comportamiento"] is None
-        for j in cuerpo["suplentes"]
-    )
+    assert respuesta.status_code == 204
+    assert respuesta.content == b""
 
     db = SessionLocal()
     try:
@@ -369,12 +355,20 @@ def test_cambiar_alineacion_suplente_con_comportamiento_permitido(cliente):
         headers=headers_con_token(1),
     )
 
-    assert respuesta.status_code == 200
-    cuerpo = respuesta.json()
-    assert any(
-        j["jugador_id"] == ids_jugadores[0] and j["id_comportamiento"] == comportamiento_id
-        for j in cuerpo["suplentes"]
-    )
+    assert respuesta.status_code == 204
+    assert respuesta.content == b""
+
+    db = SessionLocal()
+    try:
+        suplentes = db.query(SeleccionLiga).filter(
+            SeleccionLiga.liga_id == liga_id,
+            SeleccionLiga.club_id == club_id,
+            SeleccionLiga.es_titular == False,
+        ).all()
+        seleccion_suplente = next(s for s in suplentes if s.jugador_id == ids_jugadores[0])
+        assert seleccion_suplente.id_comportamiento == comportamiento_id
+    finally:
+        db.close()
 
 
 def test_cambiar_alineacion_no_modifica_nada_si_la_solicitud_es_invalida(cliente):

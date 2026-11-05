@@ -111,22 +111,8 @@ def _preparar_db(
 def test_cambiar_alineacion_reemplaza_seleccion_completa():
     db = _preparar_db()
 
-    resultado = cambiar_alineacion(1, 10, _datos_request(), 1, db)
+    cambiar_alineacion(1, 10, _datos_request(), 1, db)
 
-    assert resultado["liga_id"] == 1
-    assert resultado["club_id"] == 10
-    assert len(resultado["titulares"]) == 3
-    assert len(resultado["suplentes"]) == 3
-    assert all(j["jugador_id"] in {2, 3, 4} for j in resultado["titulares"])
-    assert all(j["jugador_id"] in {1, 5, 6} for j in resultado["suplentes"])
-    assert any(
-        j["jugador_id"] == 4 and j["id_comportamiento"] == 10
-        for j in resultado["titulares"]
-    )
-    assert any(
-        j["jugador_id"] == 1 and j["id_comportamiento"] is None
-        for j in resultado["suplentes"]
-    )
     db.commit.assert_called_once()
     db.rollback.assert_not_called()
 
