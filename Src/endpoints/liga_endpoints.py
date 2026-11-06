@@ -65,7 +65,7 @@ db: Session = Depends(get_db)):
 
 
     mensaje = {
-        "evento": "nueva_liga",
+        "event": "nueva_liga",
         "liga_id": liga.id,
         "nombre_liga": liga.nombre_liga,
         "min_clubes": liga.min_equipos,
