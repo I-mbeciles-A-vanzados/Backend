@@ -72,6 +72,10 @@ def avisos(monkeypatch):
     lobby = AsyncMock()
     listado = AsyncMock()
 
+    # Estos tests cubren el inicio y la generación del fixture.
+    # La ejecución completa tiene sus propias pruebas de integración.
+    monkeypatch.setattr(liga_services, "ejecutar_liga", AsyncMock())
+
     monkeypatch.setattr(
         liga_endpoints.websocket_manager,
         "broadcast_a_liga",
