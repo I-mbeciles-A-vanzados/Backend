@@ -637,6 +637,54 @@ def obtener_clubes_de_liga(liga_id: int, db: Session) -> dict:
     }
    
 
+def _datos_club_torneo(club: Club) -> dict:
+    return {
+        "club_id": club.id,
+        "nombre": club.nombre_club,
+        "avatar": club.avatar,
+    }
+
+
+def _datos_partido_torneo(partido: Partido) -> dict:
+    return {
+        "partido_id": partido.id,
+        "numero_fecha": partido.numero_fecha,
+        "estado": partido.estado,
+        "club_creador": _datos_club_torneo(partido.club_creador),
+        "club_invitado": _datos_club_torneo(partido.club_invitado),
+    }
+
+
+def _obtener_clasificacion(db: Session, liga_id: int) -> list[dict]:
+    filas = (
+        db.query(EstadisticasClub, Club)
+        .join(Club, Club.id == EstadisticasClub.club_id)
+        .filter(EstadisticasClub.liga_id == liga_id)
+        .order_by(
+            EstadisticasClub.puntos.desc(),
+            EstadisticasClub.diferencia_gol.desc(),
+            EstadisticasClub.goles_a_favor.desc(),
+            EstadisticasClub.club_id.asc(),
+        )
+        .all()
+    )
+    return [
+        {
+            "posicion": posicion,
+            **_datos_club_torneo(club),
+            "puntos": estadisticas.puntos,
+            "partidos_jugados": estadisticas.partidos_jugados,
+            "victorias": estadisticas.victorias,
+            "empates": estadisticas.empates,
+            "derrotas": estadisticas.derrotas,
+            "goles_a_favor": estadisticas.goles_a_favor,
+            "goles_en_contra": estadisticas.goles_en_contra,
+            "diferencia_gol": estadisticas.diferencia_gol,
+        }
+        for posicion, (estadisticas, club) in enumerate(filas, start=1)
+    ]
+
+
 async def _notificar_torneo(liga_id: int, mensaje: dict) -> None:
     try:
         await websocket_manager.broadcast_a_liga(
@@ -654,7 +702,7 @@ async def _notificar_torneo(liga_id: int, mensaje: dict) -> None:
 def _preparar_siguiente_fecha(liga_id: int) -> dict:
     with SessionLocal() as db:
         try:
-            db.execute(
+            db.execute(  
                 update(Liga)
                 .where(Liga.id == liga_id)
                 .values(estado=Liga.estado)
@@ -675,6 +723,10 @@ def _preparar_siguiente_fecha(liga_id: int) -> dict:
 
             partidos = (
                 db.query(Partido)
+                .options(
+                    joinedload(Partido.club_creador),
+                    joinedload(Partido.club_invitado),
+                )
                 .filter_by(liga_id=liga_id)
                 .order_by(Partido.numero_fecha, Partido.id)
                 .all()
@@ -683,7 +735,8 @@ def _preparar_siguiente_fecha(liga_id: int) -> dict:
             if not partidos:
                 raise ValueError("La liga no tiene fixture")
 
-            if any(
+            if any( 
+                # rechaza un partido sin fecha o con fecha < a 1
                 p.numero_fecha is None or p.numero_fecha < 1
                 for p in partidos
             ):
@@ -703,6 +756,7 @@ def _preparar_siguiente_fecha(liga_id: int) -> dict:
                     "El fixture contiene estados no reconocidos"
                 )
 
+            # obtener clubes participantes
             clubes = [
                 registro.club_id
                 for registro in (
@@ -712,6 +766,7 @@ def _preparar_siguiente_fecha(liga_id: int) -> dict:
                 )
             ]
 
+            # qué clubes ya tienen estadisticas
             existentes = {
                 registro.club_id
                 for registro in (
@@ -737,41 +792,37 @@ def _preparar_siguiente_fecha(liga_id: int) -> dict:
                 if p.estado == "PENDIENTE"
             ]
 
+            # si no hay partidos pendientes, se busca al campeon
             if not pendientes:
-                campeon = (
-                    db.query(EstadisticasClub)
-                    .filter_by(liga_id=liga_id)
-                    .order_by(
-                        EstadisticasClub.puntos.desc(),
-                        EstadisticasClub.diferencia_gol.desc(),
-                        EstadisticasClub.goles_a_favor.desc(),
-                        EstadisticasClub.club_id.asc(),
-                    )
-                    .first()
-                )
-
-                if campeon is None:
+                clasificacion = _obtener_clasificacion(db, liga_id)
+                if not clasificacion:
                     raise ValueError(
                         "No hay estadísticas para determinar el campeón"
                     )
 
+                campeon = clasificacion[0]
                 liga.estado = EstadoLiga.FINALIZADA.value
-                liga.campeon_club_id = campeon.club_id
-                campeon_id = campeon.club_id
+                liga.campeon_club_id = campeon["club_id"]
+                nombre_liga = liga.nombre_liga
 
                 db.commit()
 
                 return {
                     "accion": "finalizar",
-                    "campeon_club_id": campeon_id,
+                    "nombre_liga": nombre_liga,
+                    "campeon_club_id": campeon["club_id"],
+                    "campeon": campeon,
+                    "clasificacion": clasificacion,
                 }
 
+            # si quedan pendientes, elegir fecha
             numero_fecha = pendientes[0].numero_fecha
             partidos_fecha = [
                 p for p in pendientes
                 if p.numero_fecha == numero_fecha
             ]
 
+            # comprobar que el club no juegue dos veces
             clubes_fecha = [
                 club_id
                 for partido in partidos_fecha
@@ -786,7 +837,8 @@ def _preparar_siguiente_fecha(liga_id: int) -> dict:
                     "Un club aparece más de una vez en la fecha"
                 )
 
-            directores = []
+            # Prepara los directores
+            directores = [] 
 
             for partido in partidos_fecha:
                 partido.estado = "JUGANDO"
@@ -798,12 +850,17 @@ def _preparar_siguiente_fecha(liga_id: int) -> dict:
                 )
                 directores.append(director)
 
+            partidos_publicos = [
+                _datos_partido_torneo(partido)
+                for partido in partidos_fecha
+            ]
             db.commit()
 
             return {
                 "accion": "jugar",
                 "numero_fecha": numero_fecha,
                 "directores": directores,
+                "partidos": partidos_publicos,
             }
 
         except Exception:
@@ -818,7 +875,7 @@ async def _ejecutar_partido_liga(
     partido_id = director.estado.partido_id
 
     try:
-        await director.jugar()
+        await director.jugar() # ejecutar el encuentro
     except Exception:
         with SessionLocal() as db:
             partido = db.get(Partido, partido_id)
@@ -852,14 +909,36 @@ async def _ejecutar_partido_liga(
             "club_invitado_id": partido.club_invitado_id,
             "goles_club_creador": partido.goles_club_creador,
             "goles_club_invitado": partido.goles_club_invitado,
+            "club_creador": {
+                **_datos_club_torneo(partido.club_creador),
+                "goles": partido.goles_club_creador,
+            },
+            "club_invitado": {
+                **_datos_club_torneo(partido.club_invitado),
+                "goles": partido.goles_club_invitado,
+            },
+            "empate": partido.goles_club_creador == partido.goles_club_invitado,
+            "ganador_club_id": (
+                None
+                if partido.goles_club_creador == partido.goles_club_invitado
+                else partido.club_creador_id
+                if partido.goles_club_creador > partido.goles_club_invitado
+                else partido.club_invitado_id
+            ),
         }
+        numero_fecha = partido.numero_fecha
+        clasificacion = _obtener_clasificacion(db, liga_id)
 
     await _notificar_torneo(
         liga_id,
         {
             "event": "fin_partido",
+            "liga_id": liga_id,
             "partido_id": partido_id,
+            "numero_fecha": numero_fecha,
+            "estado": "FINALIZADO",
             "resultado": resultado,
+            "clasificacion": clasificacion,
         },
     )
 
@@ -872,6 +951,7 @@ async def ejecutar_liga(liga_id: int) -> None:
 
     try:
         while True:
+            # cada vuelta consulta qué corresponde hacer
             paso = _preparar_siguiente_fecha(liga_id)
 
             if paso["accion"] == "nada":
@@ -882,7 +962,12 @@ async def ejecutar_liga(liga_id: int) -> None:
                     liga_id,
                     {
                         "event": "liga_finalizada",
+                        "liga_id": liga_id,
+                        "nombre_liga": paso["nombre_liga"],
+                        "estado": EstadoLiga.FINALIZADA.value,
                         "campeon_club_id": paso["campeon_club_id"],
+                        "campeon": paso["campeon"],
+                        "clasificacion": paso["clasificacion"],
                     },
                 )
                 return
@@ -891,7 +976,9 @@ async def ejecutar_liga(liga_id: int) -> None:
                 liga_id,
                 {
                     "event": "inicio_fecha",
+                    "liga_id": liga_id,
                     "numero_fecha": paso["numero_fecha"],
+                    "partidos": paso["partidos"],
                 },
             )
 
@@ -909,6 +996,8 @@ async def ejecutar_liga(liga_id: int) -> None:
                 if isinstance(resultado, BaseException)
             ]
 
+            # si hubo algún encuentro fallido, 
+            # registra los problemas y detiene el avance
             if errores:
                 for error in errores:
                     logger.error(
@@ -926,11 +1015,17 @@ async def ejecutar_liga(liga_id: int) -> None:
 
     finally:
         _ligas_en_ejecucion.discard(liga_id)
-def generar_fixture_tras_inicio(liga_id: int) -> None:
-    """Genera el calendario sin ejecutar los partidos."""
+
+
+def _generar_fixture_con_sesion(liga_id: int) -> dict:
+    with SessionLocal() as db:
+        return generar_fixture(liga_id, db)
+
+
+async def generar_fixture_tras_inicio(liga_id: int) -> None:
+    """Guarda el fixture y después ejecuta sus fechas en orden."""
     try:
-        with SessionLocal() as db:
-            resultado = generar_fixture(liga_id, db)
+        resultado = await asyncio.to_thread(_generar_fixture_con_sesion, liga_id)
 
         logger.info(
             "Fixture generado para la liga %s: %s partidos y %s fechas",
@@ -944,9 +1039,13 @@ def generar_fixture_tras_inicio(liga_id: int) -> None:
             "El fixture de la liga %s ya estaba generado",
             liga_id,
         )
+        return
 
     except Exception:
         logger.exception(
             "No se pudo generar el fixture de la liga %s",
             liga_id,
         )
+        return
+
+    await ejecutar_liga(liga_id)
