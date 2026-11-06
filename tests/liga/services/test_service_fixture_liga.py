@@ -268,3 +268,21 @@ def test_obtener_fixture_devuelve_lista_vacia_si_no_fue_generado(db):
 def test_obtener_fixture_no_permite_liga_inexistente(db):
     with pytest.raises(LigaNoExisteError):
         obtener_fixture(9999, db)
+
+def test_obtener_fixture_incluye_nombre_y_avatar_de_cada_club(db):
+    liga, clubes = crear_liga_con_clubes(db, 4)
+    esperados = {}
+    for indice, club in enumerate(clubes):
+        club.avatar = f"avatar-{club.id}.png" if indice else None
+        esperados[club.id] = (club.nombre_club, club.avatar)
+    db.commit()
+    generar_fixture(liga.id, db)
+
+    resultado = obtener_fixture(liga.id, db)
+
+    for fecha in resultado["fechas"]:
+        for partido in fecha["partidos"]:
+            for lado in ("creador", "invitado"):
+                nombre, avatar = esperados[partido[f"club_{lado}_id"]]
+                assert partido[f"club_{lado}_nombre"] == nombre
+                assert partido[f"club_{lado}_avatar"] == avatar
