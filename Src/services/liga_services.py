@@ -1,7 +1,7 @@
 import logging
 from ..config.bd import SessionLocal
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func, select, update
 
 from ..models.club import Club
@@ -431,6 +431,10 @@ def obtener_fixture(liga_id: int, db: Session) -> dict:
 
     partidos = (
         db.query(Partido)
+        .options(
+            joinedload(Partido.club_creador),
+            joinedload(Partido.club_invitado),
+        )
         .filter(Partido.liga_id == liga_id)
         .order_by(
             Partido.numero_fecha.asc(),
@@ -451,6 +455,10 @@ def obtener_fixture(liga_id: int, db: Session) -> dict:
             "partido_id": partido.id,
             "club_creador_id": partido.club_creador_id,
             "club_invitado_id": partido.club_invitado_id,
+            "club_creador_nombre": partido.club_creador.nombre_club,
+            "club_creador_avatar": partido.club_creador.avatar,
+            "club_invitado_nombre": partido.club_invitado.nombre_club,
+            "club_invitado_avatar": partido.club_invitado.avatar,
             "estado": partido.estado,
         })
 
