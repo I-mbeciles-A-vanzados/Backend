@@ -656,6 +656,43 @@ def _datos_partido_torneo(partido: Partido) -> dict:
         "club_invitado": _datos_club_torneo(partido.club_invitado),
     }
 
+# construye la tabla de posiciones a partir de los clubes y sus estadisticas
+def _datos_posicion(
+    club: Club,
+    posicion: int,
+    estadisticas: EstadisticasClub | None = None,
+) -> dict:
+    return {
+        "posicion": posicion,
+        **_datos_club_torneo(club),
+        **{
+            campo: getattr(estadisticas, campo) if estadisticas is not None else 0
+            for campo in (
+                "puntos", "partidos_jugados", "victorias", "empates", "derrotas",
+                "goles_a_favor", "goles_en_contra", "diferencia_gol",
+            )
+        },
+    }
+
+
+# tabla en 0, sin estadisticas, solo con los clubes inscriptos
+def obtener_clasificacion_inicial(db: Session, liga_id: int) -> list[dict]:
+    """Arma la tabla en cero desde los inscriptos, sin crear estadísticas."""
+    if db.get(Liga, liga_id) is None:
+        raise LigaNoExisteError("La liga no existe")
+
+    clubes = (
+        db.query(Club)
+        .join(ClubesEnLiga, ClubesEnLiga.club_id == Club.id)
+        .filter(ClubesEnLiga.liga_id == liga_id)
+        .order_by(Club.id)
+        .all()
+    )
+    return [
+        _datos_posicion(club, posicion)
+        for posicion, club in enumerate(clubes, start=1)
+    ]
+
 
 def _obtener_clasificacion(db: Session, liga_id: int) -> list[dict]:
     filas = (
@@ -671,18 +708,7 @@ def _obtener_clasificacion(db: Session, liga_id: int) -> list[dict]:
         .all()
     )
     return [
-        {
-            "posicion": posicion,
-            **_datos_club_torneo(club),
-            "puntos": estadisticas.puntos,
-            "partidos_jugados": estadisticas.partidos_jugados,
-            "victorias": estadisticas.victorias,
-            "empates": estadisticas.empates,
-            "derrotas": estadisticas.derrotas,
-            "goles_a_favor": estadisticas.goles_a_favor,
-            "goles_en_contra": estadisticas.goles_en_contra,
-            "diferencia_gol": estadisticas.diferencia_gol,
-        }
+        _datos_posicion(club, posicion, estadisticas)
         for posicion, (estadisticas, club) in enumerate(filas, start=1)
     ]
 
