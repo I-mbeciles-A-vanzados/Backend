@@ -1,13 +1,16 @@
 from sqlalchemy import update
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from ..config.bd import SessionLocal
 
 from ..models.club import Club
 from ..models.comportamiento import Comportamiento
 from ..models.jugador import Jugador
 from ..models.partido import Partido, SeleccionPartido
+from ..schemas.club_schemas import ClubDisponible
 from ..schemas.partido_schemas import (
+    AmistosoPendienteResponse,
+    AmistososPendientesResponse,
     CrearAmistosoRequest,
     UnirseAmistosoRequest,
 )
@@ -47,6 +50,63 @@ class AccesoAmistosoDenegadoError(Exception):
 
 class ErrorDeCargaEnPartidoError(Exception):
     pass
+
+
+class ClubNoExisteError(Exception):
+    pass
+
+
+def obtener_amistosos_pendientes(
+    club_id: int,
+    usuario_id: int,
+    db: Session,
+) -> AmistososPendientesResponse:
+    club = db.get(Club, club_id)
+    if club is None:
+        raise ClubNoExisteError("El club no existe")
+
+    if club.id_usuario != usuario_id:
+        raise AccesoAmistosoDenegadoError("No tienes acceso a este club")
+
+    partidos = (
+        db.query(Partido)
+        .options(
+            joinedload(Partido.club_creador),
+            joinedload(Partido.club_invitado),
+        )
+        .filter(
+            Partido.tipo == "AMISTOSO",
+            Partido.estado == "PENDIENTE",
+            (Partido.club_creador_id == club_id)
+            | (Partido.club_invitado_id == club_id),
+        )
+        .order_by(Partido.id.asc())
+        .all()
+    )
+
+    respuesta = AmistososPendientesResponse(enviadas=[], recibidas=[])
+    for partido in partidos:
+        invitacion = AmistosoPendienteResponse(
+            amistoso_id=partido.id,
+            tipo=partido.tipo,
+            estado=partido.estado,
+            club_creador=ClubDisponible(
+                club_id=partido.club_creador.id,
+                nombre=partido.club_creador.nombre_club,
+                avatar=partido.club_creador.avatar or "",
+            ),
+            club_invitado=ClubDisponible(
+                club_id=partido.club_invitado.id,
+                nombre=partido.club_invitado.nombre_club,
+                avatar=partido.club_invitado.avatar or "",
+            ),
+        )
+        if partido.club_creador_id == club_id:
+            respuesta.enviadas.append(invitacion)
+        else:
+            respuesta.recibidas.append(invitacion)
+
+    return respuesta
 
 
 def crear_amistoso(
