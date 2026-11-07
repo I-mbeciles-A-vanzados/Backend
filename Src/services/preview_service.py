@@ -24,8 +24,7 @@ from ..partido.modelos.jugador_en_partido import JugadorEnPartido, Pacss
 TICKS_PRUEBA = 100
 
 _ID_PATRULLA = -1
-_LIMITE_SUPERIOR_PATRULLA = 22
-_LIMITE_INFERIOR_PATRULLA = 28
+_RADIO_PATRULLA = 3
 _VELOCIDAD_PATRULLA = 20
 
 _ids_pruebas = count(start=-1, step=-1)
@@ -40,6 +39,7 @@ class ComportamientoNoExisteError(Exception):
 
 # funcion que decide el movimiento de un jugador de "apoyo" en cada tick
 def _crear_funcion_patrulla(
+    centro_y: int,
     comienza_hacia_abajo: bool, # permite que unos comiencen subiendo y otros bajando
 ) -> Callable[[], None]:
     hacia_abajo = comienza_hacia_abajo 
@@ -50,9 +50,9 @@ def _crear_funcion_patrulla(
 
         _, y = obtener_mi_posicion()
 
-        if y >= _LIMITE_INFERIOR_PATRULLA:
+        if y >= centro_y + _RADIO_PATRULLA:
             hacia_abajo = False
-        elif y <= _LIMITE_SUPERIOR_PATRULLA:
+        elif y <= centro_y - _RADIO_PATRULLA:
             hacia_abajo = True
 
         direccion = "abajo" if hacia_abajo else "arriba"
@@ -65,12 +65,13 @@ def _crear_funcion_patrulla(
 # para poder asignarlo a un jugador (CerebroLocal espera un objeto 
 # que tenga el metodo ejecutar(contexto))
 def _crear_patrulla(
+    centro_y: int,
     comienza_hacia_abajo: bool,
 ) -> ComportamientoCargado:
     return ComportamientoCargado(
         id_comportamiento=_ID_PATRULLA,
         nombre="patrulla_vertical",
-        _funcion=_crear_funcion_patrulla(comienza_hacia_abajo),
+        _funcion=_crear_funcion_patrulla(centro_y, comienza_hacia_abajo),
     )
 
 
@@ -96,6 +97,7 @@ def _crear_equipo(
                 comportamiento = comportamiento_prueba
             else:
                 comportamiento = _crear_patrulla(
+                    centro_y=posiciones[indice][1],
                     comienza_hacia_abajo=(indice % 2 == 0),
                 )
 
@@ -171,7 +173,7 @@ def iniciar_prueba_comportamiento(
         primer_id_jugador=-1,
         nombre="Equipo de prueba",
         avatar="",
-        posiciones=((50, 25), (30, 23), (40, 27)),
+        posiciones=((25, 25), (25, 12), (25, 38)),
         es_local=True,
         comportamiento_prueba=comportamiento_cargado,
     )
@@ -181,7 +183,7 @@ def iniciar_prueba_comportamiento(
         primer_id_jugador=-7,
         nombre="Equipo rival",
         avatar="",
-        posiciones=((60, 23), (70, 25), (80, 27)),
+        posiciones=((75, 25), (75, 12), (75, 38)),
         es_local=False,
     )
 
