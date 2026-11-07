@@ -105,7 +105,7 @@ def test_conectar_a_partido_reenvia_el_inicio_si_se_conecta_tarde():
     websocket.send_json.assert_awaited_once_with(mensaje_inicio)
 
 
-def test_partido_finalizado_limpia_el_inicio_guardado():
+def test_partido_finalizado_reenvia_inicio_y_resultado():
     manager = WebSocketManager()
     websocket = AsyncMock()
     manager.inicios_partido[10] = {"evento": "inicio_partido"}
@@ -114,4 +114,46 @@ def test_partido_finalizado_limpia_el_inicio_guardado():
         manager.broadcast_a_partido(10, {"evento": "partido_finalizado"})
     )
 
+    asyncio.run(manager.conectar_partido(10, websocket))
+    assert websocket.send_json.await_args_list[0].args[0]["estado"] == "FINALIZADO"
+    assert websocket.send_json.await_args_list[1].args[0] == {"evento": "partido_finalizado"}
+
+def test_reconexion_recibe_marcador_posiciones_y_tiempo_actuales():
+    manager = WebSocketManager()
+    inicio = {"evento": "inicio_partido", "club_izquierda": {"club_id": 1}}
+    tick = {"evento": "tick", "Jugadores": [{"id": 2, "posicion": [3, 4]}],
+            "pelota": [5, 6], "tick_actual": 80, "tiempo_transcurrido": 8,
+            "goles_por_club": {"1": 2, "2": 1}}
+    asyncio.run(manager.broadcast_a_partido(10, inicio))
+    asyncio.run(manager.broadcast_a_partido(10, tick))
+    websocket = AsyncMock()
+    asyncio.run(manager.conectar_partido(10, websocket))
+    recibido = websocket.send_json.await_args.args[0]
+    assert recibido == {**inicio, **{k: v for k, v in tick.items() if k != "evento"}, "estado": "JUGANDO"}
+    assert "tick_actual" not in inicio
+
+
+def test_cache_finalizada_tiene_limite():
+    manager = WebSocketManager()
+    manager.max_partidos_finalizados = 1
+    for partido_id in (10, 20):
+        asyncio.run(manager.broadcast_a_partido(partido_id, {"evento": "inicio_partido"}))
+        asyncio.run(manager.broadcast_a_partido(partido_id, {"evento": "partido_finalizado"}))
+    assert list(manager.finales_partido) == [20]
     assert 10 not in manager.inicios_partido
+
+
+def test_reconexion_en_entretiempo_recibe_los_roles_actualizados():
+    manager = WebSocketManager()
+    inicio = {"evento": "inicio_partido", "club_izquierda": {
+        "club_id": 1, "titulares": [{"seleccion_partido_id": 123}],
+        "suplentes": [{"seleccion_partido_id": 456}]}}
+    asyncio.run(manager.broadcast_a_partido(10, inicio))
+    asyncio.run(manager.broadcast_a_partido(10, {"evento": "entretiempo", "cambios": [
+        {"club_id": 1, "sale": 123, "entra": 456}]}))
+    websocket = AsyncMock()
+    asyncio.run(manager.conectar_partido(10, websocket))
+    recibido = websocket.send_json.await_args.args[0]
+    assert recibido["estado"] == "ENTRETIEMPO"
+    assert recibido["club_izquierda"]["titulares"] == [{"seleccion_partido_id": 456}]
+    assert recibido["club_izquierda"]["suplentes"] == [{"seleccion_partido_id": 123}]

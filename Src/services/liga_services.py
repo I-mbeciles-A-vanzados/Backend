@@ -1,5 +1,10 @@
+import asyncio
 import logging
+
 from ..config.bd import SessionLocal
+from ..models.ligas import EstadisticasClub
+from ..ws.websocket_manager import websocket_manager
+from .partido_service import preparar_partido_liga
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func, select, update
@@ -85,6 +90,7 @@ class FixtureYaGeneradoError(Exception):
 class FixtureNoValidoError(Exception):
     pass
 
+_ligas_en_ejecucion: set[int] = set()
 
 def _validar_datos_liga(datos: CrearLigaRequest) -> None:
     if not datos.nombre_liga or not datos.nombre_liga.strip():
@@ -462,6 +468,8 @@ def obtener_fixture(liga_id: int, db: Session) -> dict:
             "club_invitado_nombre": partido.club_invitado.nombre_club,
             "club_invitado_avatar": partido.club_invitado.avatar,
             "estado": partido.estado,
+            "goles_club_creador": partido.goles_club_creador,
+            "goles_club_invitado": partido.goles_club_invitado,
         })
 
     return {
@@ -698,11 +706,444 @@ def obtener_clubes_de_liga(liga_id: int, db: Session) -> dict:
     }
    
 
-def generar_fixture_tras_inicio(liga_id: int) -> None:
-    """Genera el calendario sin ejecutar los partidos."""
+def _datos_club_torneo(club: Club) -> dict:
+    return {
+        "club_id": club.id,
+        "nombre": club.nombre_club,
+        "avatar": club.avatar,
+    }
+
+
+def _datos_partido_torneo(partido: Partido) -> dict:
+    return {
+        "partido_id": partido.id,
+        "numero_fecha": partido.numero_fecha,
+        "estado": partido.estado,
+        "club_creador": _datos_club_torneo(partido.club_creador),
+        "club_invitado": _datos_club_torneo(partido.club_invitado),
+    }
+
+# construye la tabla de posiciones a partir de los clubes y sus estadisticas
+def _datos_posicion(
+    club: Club,
+    posicion: int,
+    estadisticas: EstadisticasClub | None = None,
+) -> dict:
+    return {
+        "posicion": posicion,
+        **_datos_club_torneo(club),
+        **{
+            campo: getattr(estadisticas, campo) if estadisticas is not None else 0
+            for campo in (
+                "puntos", "partidos_jugados", "victorias", "empates", "derrotas",
+                "goles_a_favor", "goles_en_contra", "diferencia_gol",
+            )
+        },
+    }
+
+
+# tabla en 0, sin estadisticas, solo con los clubes inscriptos
+def obtener_clasificacion_inicial(db: Session, liga_id: int) -> list[dict]:
+    """Arma la tabla en cero desde los inscriptos, sin crear estadísticas."""
+    if db.get(Liga, liga_id) is None:
+        raise LigaNoExisteError("La liga no existe")
+
+    clubes = (
+        db.query(Club)
+        .join(ClubesEnLiga, ClubesEnLiga.club_id == Club.id)
+        .filter(ClubesEnLiga.liga_id == liga_id)
+        .order_by(Club.id)
+        .all()
+    )
+    return [
+        _datos_posicion(club, posicion)
+        for posicion, club in enumerate(clubes, start=1)
+    ]
+
+
+def _obtener_clasificacion(db: Session, liga_id: int) -> list[dict]:
+    filas = (
+        db.query(EstadisticasClub, Club)
+        .join(Club, Club.id == EstadisticasClub.club_id)
+        .filter(EstadisticasClub.liga_id == liga_id)
+        .order_by(
+            EstadisticasClub.puntos.desc(),
+            EstadisticasClub.diferencia_gol.desc(),
+            EstadisticasClub.goles_a_favor.desc(),
+            EstadisticasClub.club_id.asc(),
+        )
+        .all()
+    )
+    return [
+        _datos_posicion(club, posicion, estadisticas)
+        for posicion, (estadisticas, club) in enumerate(filas, start=1)
+    ]
+
+
+async def _notificar_torneo(liga_id: int, mensaje: dict) -> None:
     try:
+        await websocket_manager.broadcast_a_liga(
+            liga_id,
+            mensaje,
+        )
+    except Exception:
+        logger.exception(
+            "No se pudo publicar %s para la liga %s",
+            mensaje.get("event"),
+            liga_id,
+        )
+
+    if mensaje.get("event") == "liga_finalizada":
+        try:
+            await websocket_manager.broadcast(mensaje)
+        except Exception:
+            logger.exception(
+                "No se pudo publicar el cierre global de la liga %s",
+                liga_id,
+            )
+
+
+def _preparar_siguiente_fecha(liga_id: int) -> dict:
+    with SessionLocal() as db:
+        try:
+            db.execute(  
+                update(Liga)
+                .where(Liga.id == liga_id)
+                .values(estado=Liga.estado)
+                .execution_options(synchronize_session=False)
+            )
+
+            liga = db.get(Liga, liga_id)
+
+            if liga is None:
+                raise ValueError("La liga no existe")
+
+            if liga.estado == EstadoLiga.FINALIZADA.value:
+                db.rollback()
+                return {"accion": "nada"}
+
+            if liga.estado != EstadoLiga.INICIADA.value:
+                raise ValueError("La liga no está iniciada")
+
+            partidos = (
+                db.query(Partido)
+                .options(
+                    joinedload(Partido.club_creador),
+                    joinedload(Partido.club_invitado),
+                )
+                .filter_by(liga_id=liga_id)
+                .order_by(Partido.numero_fecha, Partido.id)
+                .all()
+            )
+
+            if not partidos:
+                raise ValueError("La liga no tiene fixture")
+
+            if any( 
+                # rechaza un partido sin fecha o con fecha < a 1
+                p.numero_fecha is None or p.numero_fecha < 1
+                for p in partidos
+            ):
+                raise ValueError("El fixture contiene fechas inválidas")
+
+            if any(p.estado == "JUGANDO" for p in partidos):
+                raise ValueError(
+                    "La liga tiene partidos en ejecución "
+                    "o interrumpidos"
+                )
+
+            if any(
+                p.estado not in {"PENDIENTE", "FINALIZADO"}
+                for p in partidos
+            ):
+                raise ValueError(
+                    "El fixture contiene estados no reconocidos"
+                )
+
+            # obtener clubes participantes
+            clubes = [
+                registro.club_id
+                for registro in (
+                    db.query(ClubesEnLiga)
+                    .filter_by(liga_id=liga_id)
+                    .all()
+                )
+            ]
+
+            # qué clubes ya tienen estadisticas
+            existentes = {
+                registro.club_id
+                for registro in (
+                    db.query(EstadisticasClub)
+                    .filter_by(liga_id=liga_id)
+                    .all()
+                )
+            }
+
+            for club_id in clubes:
+                if club_id not in existentes:
+                    db.add(
+                        EstadisticasClub(
+                            liga_id=liga_id,
+                            club_id=club_id,
+                        )
+                    )
+
+            db.flush()
+
+            pendientes = [
+                p for p in partidos
+                if p.estado == "PENDIENTE"
+            ]
+
+            # si no hay partidos pendientes, se busca al campeon
+            if not pendientes:
+                clasificacion = _obtener_clasificacion(db, liga_id)
+                if not clasificacion:
+                    raise ValueError(
+                        "No hay estadísticas para determinar el campeón"
+                    )
+
+                campeon = clasificacion[0]
+                liga.estado = EstadoLiga.FINALIZADA.value
+                liga.campeon_club_id = campeon["club_id"]
+                nombre_liga = liga.nombre_liga
+
+                db.commit()
+
+                return {
+                    "accion": "finalizar",
+                    "nombre_liga": nombre_liga,
+                    "campeon_club_id": campeon["club_id"],
+                    "campeon": campeon,
+                    "clasificacion": clasificacion,
+                }
+
+            # si quedan pendientes, elegir fecha
+            numero_fecha = pendientes[0].numero_fecha
+            partidos_fecha = [
+                p for p in pendientes
+                if p.numero_fecha == numero_fecha
+            ]
+
+            # comprobar que el club no juegue dos veces
+            clubes_fecha = [
+                club_id
+                for partido in partidos_fecha
+                for club_id in (
+                    partido.club_creador_id,
+                    partido.club_invitado_id,
+                )
+            ]
+
+            if len(clubes_fecha) != len(set(clubes_fecha)):
+                raise ValueError(
+                    "Un club aparece más de una vez en la fecha"
+                )
+
+            # Prepara los directores
+            directores = [] 
+
+            for partido in partidos_fecha:
+                partido.estado = "JUGANDO"
+
+                director = preparar_partido_liga(
+                    partido,
+                    db,
+                    liga.duracion_partido,
+                )
+                directores.append(director)
+
+            partidos_publicos = [
+                _datos_partido_torneo(partido)
+                for partido in partidos_fecha
+            ]
+            db.commit()
+
+            return {
+                "accion": "jugar",
+                "numero_fecha": numero_fecha,
+                "directores": directores,
+                "partidos": partidos_publicos,
+            }
+
+        except Exception:
+            db.rollback()
+            raise
+
+
+async def _ejecutar_partido_liga(
+    liga_id: int,
+    director,
+) -> None:
+    partido_id = director.estado.partido_id
+
+    try:
+        await director.jugar() # ejecutar el encuentro
+    except Exception:
         with SessionLocal() as db:
-            resultado = generar_fixture(liga_id, db)
+            partido = db.get(Partido, partido_id)
+            guardado = (
+                partido is not None
+                and partido.estado == "FINALIZADO"
+            )
+
+        if not guardado:
+            raise
+
+        logger.exception(
+            "El partido %s terminó, pero falló una operación posterior",
+            partido_id,
+        )
+
+    with SessionLocal() as db:
+        partido = db.get(Partido, partido_id)
+
+        if (
+            not director.finalizado
+            or partido is None
+            or partido.estado != "FINALIZADO"
+        ):
+            raise RuntimeError(
+                f"El partido {partido_id} no terminó correctamente"
+            )
+
+        resultado = {
+            "club_creador_id": partido.club_creador_id,
+            "club_invitado_id": partido.club_invitado_id,
+            "goles_club_creador": partido.goles_club_creador,
+            "goles_club_invitado": partido.goles_club_invitado,
+            "club_creador": {
+                **_datos_club_torneo(partido.club_creador),
+                "goles": partido.goles_club_creador,
+            },
+            "club_invitado": {
+                **_datos_club_torneo(partido.club_invitado),
+                "goles": partido.goles_club_invitado,
+            },
+            "empate": partido.goles_club_creador == partido.goles_club_invitado,
+            "ganador_club_id": (
+                None
+                if partido.goles_club_creador == partido.goles_club_invitado
+                else partido.club_creador_id
+                if partido.goles_club_creador > partido.goles_club_invitado
+                else partido.club_invitado_id
+            ),
+        }
+        numero_fecha = partido.numero_fecha
+        clasificacion = _obtener_clasificacion(db, liga_id)
+
+    await _notificar_torneo(
+        liga_id,
+        {
+            "event": "fin_partido",
+            "liga_id": liga_id,
+            "partido_id": partido_id,
+            "numero_fecha": numero_fecha,
+            "estado": "FINALIZADO",
+            "resultado": resultado,
+            "clasificacion": clasificacion,
+        },
+    )
+
+
+async def ejecutar_liga(liga_id: int) -> None:
+    if liga_id in _ligas_en_ejecucion:
+        return
+
+    _ligas_en_ejecucion.add(liga_id)
+
+    try:
+        while True:
+            # cada vuelta consulta qué corresponde hacer
+            paso = _preparar_siguiente_fecha(liga_id)
+
+            if paso["accion"] == "nada":
+                return
+
+            if paso["accion"] == "finalizar":
+                await _notificar_torneo(
+                    liga_id,
+                    {
+                        "event": "liga_finalizada",
+                        "liga_id": liga_id,
+                        "nombre_liga": paso["nombre_liga"],
+                        "estado": EstadoLiga.FINALIZADA.value,
+                        "campeon_club_id": paso["campeon_club_id"],
+                        "campeon": paso["campeon"],
+                        "clasificacion": paso["clasificacion"],
+                    },
+                )
+                return
+
+            await _notificar_torneo(
+                liga_id,
+                {
+                    "event": "inicio_fecha",
+                    "liga_id": liga_id,
+                    "numero_fecha": paso["numero_fecha"],
+                    "partidos": paso["partidos"],
+                },
+            )
+
+            for partido in paso["partidos"]:
+                aviso = {
+                    "event": "partido_liga_iniciado",
+                    "liga_id": liga_id,
+                    **partido,
+                }
+                for lado in ("club_creador", "club_invitado"):
+                    try:
+                        await websocket_manager.broadcast_a_club(
+                            partido[lado]["club_id"], aviso,
+                        )
+                    except Exception:
+                        logger.exception("No se pudo avisar al club del partido %s", partido["partido_id"])
+
+            resultados = await asyncio.gather(
+                *[
+                    _ejecutar_partido_liga(liga_id, director)
+                    for director in paso["directores"]
+                ],
+                return_exceptions=True,
+            )
+
+            errores = [
+                resultado
+                for resultado in resultados
+                if isinstance(resultado, BaseException)
+            ]
+
+            # si hubo algún encuentro fallido, 
+            # registra los problemas y detiene el avance
+            if errores:
+                for error in errores:
+                    logger.error(
+                        "La liga %s se detuvo: %s",
+                        liga_id,
+                        error,
+                    )
+                return
+
+    except Exception:
+        logger.exception(
+            "No se pudo continuar la liga %s",
+            liga_id,
+        )
+
+    finally:
+        _ligas_en_ejecucion.discard(liga_id)
+
+
+def _generar_fixture_con_sesion(liga_id: int) -> dict:
+    with SessionLocal() as db:
+        return generar_fixture(liga_id, db)
+
+
+async def generar_fixture_tras_inicio(liga_id: int) -> None:
+    """Guarda el fixture y después ejecuta sus fechas en orden."""
+    try:
+        resultado = await asyncio.to_thread(_generar_fixture_con_sesion, liga_id)
 
         logger.info(
             "Fixture generado para la liga %s: %s partidos y %s fechas",
@@ -716,9 +1157,13 @@ def generar_fixture_tras_inicio(liga_id: int) -> None:
             "El fixture de la liga %s ya estaba generado",
             liga_id,
         )
+        return
 
     except Exception:
         logger.exception(
             "No se pudo generar el fixture de la liga %s",
             liga_id,
         )
+        return
+
+    await ejecutar_liga(liga_id)

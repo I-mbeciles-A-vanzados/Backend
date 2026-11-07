@@ -60,6 +60,7 @@ class DirectorDelPartido:
         total_ticks_partido: int,
         posicion_pelota_saque,
         posiciones_jugadores_saque: Mapping[int, object],
+        al_finalizar=None,
         selecciones_por_jugador: Mapping[int, int] | None = None,
         guardar_cambios=None,
     ):
@@ -113,6 +114,7 @@ class DirectorDelPartido:
         self._total_ticks_partido = total_ticks_partido
         self._saque_pelota = posicion_pelota_saque
         self._saque_jugadores = dict(posiciones_jugadores_saque)
+        self._al_finalizar = al_finalizar
         self._selecciones_por_jugador = dict(selecciones_por_jugador or {
             jugador.id_jugador: jugador.id_jugador
             for equipo in estado.equipos
@@ -139,6 +141,10 @@ class DirectorDelPartido:
         """Devuelve el estado del partido en ejecución."""
         return self._estado
 
+    @property
+    def finalizado(self) -> bool:
+        """Devuelve True si el partido ya terminó, False si todavía está en curso."""
+        return self._finalizado
     # ------------------------------------------------------------------
     # API pública
     # ------------------------------------------------------------------
@@ -222,6 +228,14 @@ class DirectorDelPartido:
                         self._estado.partido_id,
                     )
                     return
+
+        equipo_creador, equipo_invitado = self._estado.equipos
+        resultado = {
+            "goles_club_creador": equipo_creador.goles,
+            "goles_club_invitado": equipo_invitado.goles,
+        }
+        if self._al_finalizar is not None:
+            self._al_finalizar(resultado)
 
         self._finalizado = True
 
@@ -382,6 +396,7 @@ class DirectorDelPartido:
 
         # 5. PUBLICAR EL NUEVO ESTADO.
         mensaje_tick = crear_mensaje_tick(estado)
+        mensaje_tick["tiempo_transcurrido"] = estado.tick_actual * DURACION_TICK_SEGUNDOS
 
         await websocket_manager.broadcast_a_partido(
             estado.partido_id,

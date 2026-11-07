@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from Src.models.club import Club
 from Src.models.ligas import Liga
 
-from ..config.bd import get_db
+from ..config.bd import get_db, SessionLocal
 from ..config.security import obtener_id_usuario_actual
 from ..schemas.liga_schemas import (
     ClubesLigaResponse,
@@ -47,6 +47,7 @@ from ..services.liga_services import (
     InicioLigaNoAutorizadoError,
     iniciar_liga,
     generar_fixture_tras_inicio,
+    obtener_clasificacion_inicial,
 )
 
 from ..ws.websocket_manager import websocket_manager
@@ -253,9 +254,24 @@ async def iniciar_liga_endpoint(
 
 async def notificar_inicio_liga(liga_id: int) -> None:
     try:
+        with SessionLocal() as db:
+            clasificacion = obtener_clasificacion_inicial(db, liga_id)
+        mensaje = {
+            "evento": "liga_iniciada",
+            "liga_id": liga_id,
+            "clasificacion": clasificacion,
+        }
+    except Exception:
+        logger.exception(
+            "No se pudo preparar la clasificación inicial de la liga %s",
+            liga_id,
+        )
+        return
+
+    try:
         await websocket_manager.broadcast_a_liga(
             liga_id,
-            {"evento": "liga_iniciada"},
+            mensaje,
         )
     except Exception:
         logger.exception(
@@ -264,12 +280,7 @@ async def notificar_inicio_liga(liga_id: int) -> None:
         )
 
     try:
-        await websocket_manager.broadcast(
-            {
-                "evento": "liga_iniciada",
-                "liga_id": liga_id,
-            }
-        )
+        await websocket_manager.broadcast(mensaje)
     except Exception:
         logger.exception(
             "No se pudo actualizar el listado para la liga %s",

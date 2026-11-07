@@ -168,6 +168,9 @@ def test_ejecutar_tick_decide_por_titular_y_publica_sin_gol(
         estado_partido.partido_id,
         {
             "evento": "tick",
+            "tick_actual": 1,
+            "goles_por_club": {"1": 0, "2": 0},
+            "tiempo_transcurrido": modulo_director.DURACION_TICK_SEGUNDOS,
             "Jugadores": [
                 {
                     "id": jugador.id_jugador,

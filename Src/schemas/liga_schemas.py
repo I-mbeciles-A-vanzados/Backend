@@ -55,6 +55,8 @@ class PartidoFixtureResponse(BaseModel):
     club_invitado_nombre: str
     club_invitado_avatar: str | None
     estado: str
+    goles_club_creador: int | None = None
+    goles_club_invitado: int | None = None
 
 class FechaFixtureResponse(BaseModel):
     numero_fecha: int

@@ -28,11 +28,20 @@ def _crear_datos_equipo(equipo) -> dict:
 
 def crear_mensaje_inicio_partido(estado: EstadoPartido) -> dict:
     equipo_izquierda, equipo_derecha = estado.equipos
-    return {
+
+    datos_tick = crear_mensaje_tick(estado)
+    datos_tick.pop("evento")
+
+    mensaje = {
         "evento": "inicio_partido",
+        "estado": "JUGANDO",
+        "tiempo_transcurrido": 0,
         "club_izquierda": _crear_datos_equipo(equipo_izquierda),
         "club_derecha": _crear_datos_equipo(equipo_derecha),
     }
+
+    mensaje.update(datos_tick)
+    return mensaje
 
 
 def crear_mensaje_tick(estado: EstadoPartido) -> dict:
@@ -49,6 +58,8 @@ def crear_mensaje_tick(estado: EstadoPartido) -> dict:
 
     return {
         "evento": "tick",
+        "tick_actual": estado.tick_actual,
+        "goles_por_club": {str(e.id_club): e.goles for e in estado.equipos},
         "Jugadores": jugadores,
         "pelota": tuple(estado.posicion_pelota),
     }
