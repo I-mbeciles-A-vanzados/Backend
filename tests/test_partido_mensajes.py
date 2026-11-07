@@ -78,6 +78,12 @@ def test_crear_mensaje_inicio_partido_serializa_clubes_y_jugadores():
 
     mensaje = crear_mensaje_inicio_partido(estado)
 
+    assert mensaje.pop("estado") == "JUGANDO"
+    assert mensaje.pop("tiempo_transcurrido") == 0
+    assert mensaje.pop("tick_actual") == 0
+    assert mensaje.pop("goles_por_club") == {"1": 0, "2": 0}
+    assert mensaje.pop("pelota") == (50, 25)
+    assert len(mensaje.pop("Jugadores")) == 12
     assert mensaje == {
         "evento": "inicio_partido",
         "club_izquierda": {

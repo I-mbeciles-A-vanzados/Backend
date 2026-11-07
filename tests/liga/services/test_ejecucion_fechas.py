@@ -210,3 +210,26 @@ def test_inicio_automatico_genera_y_ejecuta_el_torneo(torneo):
     assert len(mensajes(avisos, "fin_partido")) == 6
     with sesiones() as db:
         assert db.get(Liga, liga_id).estado == "FINALIZADA"
+
+
+def test_avisa_a_cada_club_antes_de_jugar(torneo, monkeypatch):
+    sesiones, _ = torneo
+    liga_id = crear_liga(sesiones)
+    avisos = []
+    async def avisar(club_id, mensaje):
+        avisos.append((club_id, mensaje))
+    monkeypatch.setattr(liga_services.websocket_manager, "broadcast_a_club", avisar)
+    original = liga_services._ejecutar_partido_liga
+    comprobaciones = []
+    async def jugar(id_liga, director):
+        comprobaciones.append(len(avisos))
+        await original(id_liga, director)
+    monkeypatch.setattr(liga_services, "_ejecutar_partido_liga", jugar)
+    asyncio.run(liga_services.ejecutar_liga(liga_id))
+    assert comprobaciones and comprobaciones[0] == 4
+    assert len(avisos) == 12
+    for club_id, mensaje in avisos:
+        assert mensaje["event"] == "partido_liga_iniciado"
+        assert mensaje["liga_id"] == liga_id
+        assert club_id in (mensaje["club_creador"]["club_id"], mensaje["club_invitado"]["club_id"])
+        assert mensaje["partido_id"]
