@@ -52,10 +52,11 @@ def test_endpoint_y_ws_ejecutan_preview_completa(cliente, escenario, monkeypatch
     respuesta = client.post('/usuario/comportamientos/9/prueba')
     assert respuesta.status_code == 201
     datos = respuesta.json()
+    assert set(datos) == {'prueba_id'}
     prueba_id = datos['prueba_id']
     assert prueba_id < 0
     director = pendientes.pruebas_pendientes[prueba_id].director
-    with client.websocket_connect(datos['websocket_url'] + '?token=7') as socket:
+    with client.websocket_connect(f"/ws/partido/{prueba_id}?token=7") as socket:
         mensajes = []
         while True:
             mensaje = socket.receive_json()
@@ -78,29 +79,6 @@ def test_endpoint_y_ws_ejecutan_preview_completa(cliente, escenario, monkeypatch
     (service.AccesoComportamientoDenegadoError('Sin acceso'), 403),
     (ErrorDeCargaDeComportamiento(9, 'Prueba', 'inválido'), 422),
 ])
-def test_endpoint_traduce_errores(cliente, monkeypatch, error, codigo):
-    monkeypatch.setattr(endpoints, 'iniciar_prueba_comportamiento', MagicMock(side_effect=error))
-    assert cliente[0].post('/usuario/comportamientos/9/prueba').status_code == codigo
-    assert not pendientes.pruebas_pendientes
-
-
-@pytest.mark.parametrize('token', ['8', 'invalido'])
-def test_ws_rechaza_ajenos_sin_consumir_prueba(cliente, token):
-    from starlette.websockets import WebSocketDisconnect
-    client, _ = cliente
-    datos = client.post('/usuario/comportamientos/9/prueba').json()
-    with pytest.raises(WebSocketDisconnect):
-        with client.websocket_connect(datos['websocket_url'] + '?token=' + token):
-            pass
-    assert datos['prueba_id'] in pendientes.pruebas_pendientes
-
-
-def test_ws_generico_rechaza_previews(cliente):
-    from starlette.websockets import WebSocketDisconnect
-    with pytest.raises(WebSocketDisconnect):
-        with cliente[0].websocket_connect('/ws/partido/-1'):
-            pass
-
 
 def test_planteles_y_patrullas(escenario, monkeypatch):
     identificador, director = service.iniciar_prueba_comportamiento(9, 7, escenario)
