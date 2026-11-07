@@ -22,6 +22,7 @@ from Src.ws.websocket_manager import WebSocketManager
 def escenario(monkeypatch):
     db = MagicMock()
     db.get.return_value = SimpleNamespace(id_usuario=7)
+    db.query.return_value.filter.return_value.order_by.return_value.first.return_value = None
     cargado = ComportamientoCargado(9, 'Prueba', lambda: None)
     monkeypatch.setattr(service, 'cargar_comportamiento', MagicMock(return_value=cargado))
     pendientes.pruebas_pendientes.clear()
@@ -150,3 +151,39 @@ def test_prueba_expirada_y_reclamo_unico(escenario, monkeypatch):
     pendientes.registrar(prueba_id, 7, director)
     monkeypatch.setattr(pendientes, 'monotonic', lambda: float('inf'))
     assert pendientes.reclamar(prueba_id, 7) is None
+
+
+def test_preview_continua_sin_mensajes_de_pausa(escenario, monkeypatch):
+    _, director = service.iniciar_prueba_comportamiento(9, 7, escenario)
+    transmitir = AsyncMock()
+    esperar = AsyncMock()
+    monkeypatch.setattr(direccion.websocket_manager, 'broadcast_a_partido', transmitir)
+    monkeypatch.setattr(direccion.asyncio, 'sleep', esperar)
+
+    asyncio.run(director.jugar())
+
+    eventos = [llamada.args[1]['evento'] for llamada in transmitir.await_args_list]
+    assert eventos[0] == 'inicio_partido'
+    assert eventos[-1] == 'partido_finalizado'
+    assert 'entretiempo' not in eventos
+    assert 'pausa' not in eventos
+    assert 'pausado' not in eventos
+    assert director.estado.tick_actual == service.TICKS_PRUEBA == 300
+    assert esperar.await_count == service.TICKS_PRUEBA - 1
+    assert all(llamada.args == (0.1,) for llamada in esperar.await_args_list)
+
+
+def test_preview_utiliza_identidad_del_club(escenario):
+    from Src.ws.websocket_partido_mensajes import crear_mensaje_inicio_partido
+
+    club = SimpleNamespace(id=42, nombre_club="Mi club", avatar="escudo.png")
+    escenario.query.return_value.filter.return_value.order_by.return_value.first.return_value = club
+    prueba_id, director = service.iniciar_prueba_comportamiento(9, 7, escenario)
+    mensaje = crear_mensaje_inicio_partido(director.estado)
+    assert prueba_id < 0
+    assert mensaje['club_izquierda']['club_id'] == 42
+    assert mensaje['club_izquierda']['nombre'] == 'Mi club'
+    assert mensaje['club_izquierda']['avatar'] == 'escudo.png'
+    assert mensaje['club_derecha']['club_id'] != 42
+    for metodo in ('add', 'flush', 'commit', 'delete'):
+        getattr(escenario, metodo).assert_not_called()

@@ -4,6 +4,7 @@ from typing import Callable
 from sqlalchemy.orm import Session
 
 from ..models.comportamiento import Comportamiento
+from ..models.club import Club
 from ..partido.cerebro.cerebro_jugador import CerebroLocal
 from ..partido.cerebro.comportamiento.cargador import (
     ComportamientoCargado,
@@ -21,7 +22,7 @@ from ..partido.modelos.equipo_en_partido import EquipoEnPartido
 from ..partido.modelos.estado_partido import EstadoPartido
 from ..partido.modelos.jugador_en_partido import JugadorEnPartido, Pacss
 
-TICKS_PRUEBA = 100
+TICKS_PRUEBA = 300  # Aproximadamente 30 segundos a 0.1 segundos por tick.
 
 _ID_PATRULLA = -1
 _RADIO_PATRULLA = 3
@@ -167,12 +168,21 @@ def iniciar_prueba_comportamiento(
         PRIMITIVAS,
     )
 
+    # Solo se leen los datos de presentación del club; el plantel es ficticio.
+    with db.no_autoflush:
+        club = (
+            db.query(Club)
+            .filter(Club.id_usuario == usuario_id)
+            .order_by(Club.id)
+            .first()
+        )
+
     # preparacionde los escenarios de prueba
     equipo_prueba = _crear_equipo(
-        id_club=-1,
+        id_club=club.id if club is not None else -1,
         primer_id_jugador=-1,
-        nombre="Equipo de prueba",
-        avatar="",
+        nombre=club.nombre_club if club is not None else "Equipo de prueba",
+        avatar=(club.avatar or "") if club is not None else "",
         posiciones=((25, 25), (25, 12), (25, 38)),
         es_local=True,
         comportamiento_prueba=comportamiento_cargado,
