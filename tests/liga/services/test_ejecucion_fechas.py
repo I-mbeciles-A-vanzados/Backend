@@ -233,3 +233,27 @@ def test_avisa_a_cada_club_antes_de_jugar(torneo, monkeypatch):
         assert mensaje["liga_id"] == liga_id
         assert club_id in (mensaje["club_creador"]["club_id"], mensaje["club_invitado"]["club_id"])
         assert mensaje["partido_id"]
+
+
+@pytest.mark.parametrize("falla_lobby", [False, True])
+def test_cierre_se_envia_globalmente_aunque_falle_el_lobby(monkeypatch, falla_lobby):
+    lobby = AsyncMock(side_effect=RuntimeError("Desconectado") if falla_lobby else None)
+    globales = AsyncMock()
+    monkeypatch.setattr(liga_services.websocket_manager, "broadcast_a_liga", lobby)
+    monkeypatch.setattr(liga_services.websocket_manager, "broadcast", globales)
+    mensaje = {"event": "liga_finalizada", "liga_id": 1, "campeon_club_id": 2}
+
+    asyncio.run(liga_services._notificar_torneo(1, mensaje))
+
+    lobby.assert_awaited_once_with(1, mensaje)
+    globales.assert_awaited_once_with(mensaje)
+
+
+def test_inicio_fecha_no_se_envia_globalmente(monkeypatch):
+    monkeypatch.setattr(liga_services.websocket_manager, "broadcast_a_liga", AsyncMock())
+    globales = AsyncMock()
+    monkeypatch.setattr(liga_services.websocket_manager, "broadcast", globales)
+
+    asyncio.run(liga_services._notificar_torneo(1, {"event": "inicio_fecha"}))
+
+    globales.assert_not_awaited()
