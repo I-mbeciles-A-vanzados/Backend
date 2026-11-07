@@ -1,12 +1,17 @@
+import logging
+from ..config.bd import SessionLocal
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import func, select, update
 
 from ..models.club import Club
 from ..models.comportamiento import Comportamiento
 from ..models.jugador import Jugador
 from ..models.partido import Partido
 from ..models.ligas import ClubesEnLiga, EstadoLiga, Liga, SeleccionLiga
-from ..schemas.liga_schemas import CrearLigaRequest, SeleccionClubRequest, UnirseLigaRequest
+from ..schemas.liga_schemas import CrearLigaRequest, UnirseLigaRequest, SeleccionClubRequest
+
+logger = logging.getLogger(__name__)
 class DatosLigaInvalidosError(Exception):
     pass
 
@@ -49,13 +54,30 @@ class JugadorNoEncontradoError(Exception):
 class CreadorNoPuedeAbandonarError(Exception):
     pass
 
-
 class LigaNoDisponibleError(Exception):
     pass
 
-
 class ClubYaInscriptoError(Exception):
     pass
+
+class InicioLigaNoAutorizadoError(Exception):
+    pass
+
+class EstadoLigaNoPermiteInicioError(Exception):
+    pass
+
+class EquiposInsuficientesError(Exception):
+    pass
+
+ERROR_ESTADO_INICIO = (
+    "La liga ya ha sido iniciada previamente "
+    "o se encuentra finalizada"
+)
+
+ERROR_MINIMO_EQUIPOS = (
+    "La liga no cuenta con el mínimo de equipos "
+    "requeridos para iniciar"
+)
 
 class FixtureYaGeneradoError(Exception):
     pass
@@ -411,6 +433,10 @@ def obtener_fixture(liga_id: int, db: Session) -> dict:
 
     partidos = (
         db.query(Partido)
+        .options(
+            joinedload(Partido.club_creador),
+            joinedload(Partido.club_invitado),
+        )
         .filter(Partido.liga_id == liga_id)
         .order_by(
             Partido.numero_fecha.asc(),
@@ -431,6 +457,10 @@ def obtener_fixture(liga_id: int, db: Session) -> dict:
             "partido_id": partido.id,
             "club_creador_id": partido.club_creador_id,
             "club_invitado_id": partido.club_invitado_id,
+            "club_creador_nombre": partido.club_creador.nombre_club,
+            "club_creador_avatar": partido.club_creador.avatar,
+            "club_invitado_nombre": partido.club_invitado.nombre_club,
+            "club_invitado_avatar": partido.club_invitado.avatar,
             "estado": partido.estado,
         })
 
@@ -564,6 +594,78 @@ def cambiar_alineacion(
     except SQLAlchemyError as error:
         db.rollback()
         raise DatosLigaInvalidosError("No se pudo actualizar la alineación") from error
+def iniciar_liga(
+    liga_id: int,
+    usuario_id: int,
+    db: Session,
+) -> dict:
+    try:
+        liga = db.get(Liga, liga_id)
+
+        if liga is None:
+            raise LigaNoExisteError("La liga no existe")
+
+        club_creador = db.get(Club, liga.creador_club_id)
+
+        if (
+            club_creador is None
+            or club_creador.id_usuario != usuario_id
+        ):
+            raise InicioLigaNoAutorizadoError(
+                "Solo el creador de la liga puede iniciarla"
+            )
+
+        estados_permitidos = (
+            EstadoLiga.ABIERTA.value,
+            EstadoLiga.LLENA.value,
+        )
+
+        if liga.estado not in estados_permitidos:
+            raise EstadoLigaNoPermiteInicioError(
+                ERROR_ESTADO_INICIO
+            )
+
+        cantidad_clubes = (
+            select(func.count(ClubesEnLiga.id))
+            .where(ClubesEnLiga.liga_id == liga_id)
+            .scalar_subquery()
+        )
+
+        resultado = db.execute(
+            update(Liga)
+            .where(
+                Liga.id == liga_id,
+                Liga.estado.in_(estados_permitidos),
+                cantidad_clubes >= Liga.min_equipos,
+            )
+            .values(estado=EstadoLiga.INICIADA.value)
+            .execution_options(synchronize_session=False)
+        )
+
+        if resultado.rowcount != 1:
+            db.refresh(liga)
+
+            if liga.estado not in estados_permitidos:
+                raise EstadoLigaNoPermiteInicioError(
+                    ERROR_ESTADO_INICIO
+                )
+
+            raise EquiposInsuficientesError(
+                ERROR_MINIMO_EQUIPOS
+            )
+
+        db.commit()
+
+        return {
+            "mensaje": "Liga iniciada exitosamente",
+            "liga_id": liga_id,
+            "estado": EstadoLiga.INICIADA.value,
+        }
+
+    except Exception:
+        db.rollback()
+        raise
+
 
 def obtener_clubes_de_liga(liga_id: int, db: Session) -> dict:
     # Verificar que la liga exista.
@@ -594,3 +696,29 @@ def obtener_clubes_de_liga(liga_id: int, db: Session) -> dict:
             for club in clubes
         ]
     }
+   
+
+def generar_fixture_tras_inicio(liga_id: int) -> None:
+    """Genera el calendario sin ejecutar los partidos."""
+    try:
+        with SessionLocal() as db:
+            resultado = generar_fixture(liga_id, db)
+
+        logger.info(
+            "Fixture generado para la liga %s: %s partidos y %s fechas",
+            liga_id,
+            resultado["total_partidos"],
+            resultado["total_fechas"],
+        )
+
+    except FixtureYaGeneradoError:
+        logger.info(
+            "El fixture de la liga %s ya estaba generado",
+            liga_id,
+        )
+
+    except Exception:
+        logger.exception(
+            "No se pudo generar el fixture de la liga %s",
+            liga_id,
+        )

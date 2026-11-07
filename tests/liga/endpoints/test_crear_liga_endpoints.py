@@ -339,7 +339,7 @@ def test_crear_liga_emite_evento_nueva_liga(cliente):
     liga_id = respuesta.json()["liga_id"]
 
     mensaje_esperado = {
-        "evento": "nueva_liga",
+        "event": "nueva_liga",
         "liga_id": liga_id,
         "nombre_liga": "Liga Apertura",
         "min_clubes": 3,
