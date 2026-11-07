@@ -1010,6 +1010,20 @@ async def ejecutar_liga(liga_id: int) -> None:
                 },
             )
 
+            for partido in paso["partidos"]:
+                aviso = {
+                    "event": "partido_liga_iniciado",
+                    "liga_id": liga_id,
+                    **partido,
+                }
+                for lado in ("club_creador", "club_invitado"):
+                    try:
+                        await websocket_manager.broadcast_a_club(
+                            partido[lado]["club_id"], aviso,
+                        )
+                    except Exception:
+                        logger.exception("No se pudo avisar al club del partido %s", partido["partido_id"])
+
             resultados = await asyncio.gather(
                 *[
                     _ejecutar_partido_liga(liga_id, director)
