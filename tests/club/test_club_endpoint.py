@@ -5,11 +5,17 @@ from unittest.mock import MagicMock, patch
 from fastapi import HTTPException
 from types import SimpleNamespace
 
-from Src.endpoints.club_endpoints import crear_club_endpoint, obtener_mis_clubes, obtener_todos_los_clubs_existentes
+from Src.endpoints.club_endpoints import (
+    crear_club_endpoint,
+    obtener_mis_clubes,
+    obtener_ranking_global,
+    obtener_todos_los_clubs_existentes,
+)
 from Src.services.club_services import (
     DatosUsuarioInvalidosError,
     ClubExistenteError,
     obtener_clubes_por_usuario,
+    obtener_ranking_clubes,
     obtener_todos_los_clubes,
 )
 from Src.schemas.club_schemas import CrearClub
@@ -191,3 +197,27 @@ def test_obtener_todos_los_clubes_devuelve_lista_vacia_si_no_hay_clubes():
 
     obtener_clubes_mock.assert_called_once_with(db)
     assert respuesta == {"clubs": []}
+
+
+def test_obtener_ranking_global_devuelve_estadisticas():
+    db = MagicMock()
+    ranking = [
+        {
+            "club_id": 1,
+            "nombre": "Barcelona",
+            "avatar": "barcelona.png",
+            "puntos": 3,
+            "goles_a_favor": 2,
+            "goles_en_contra": 1,
+            "diferencia_de_goles": 1,
+        },
+    ]
+
+    with patch(
+        "Src.endpoints.club_endpoints.obtener_ranking_clubes",
+        return_value=ranking,
+    ) as obtener_ranking_mock:
+        respuesta = obtener_ranking_global(db)
+
+    obtener_ranking_mock.assert_called_once_with(db)
+    assert respuesta == {"clubs": ranking}

@@ -1,14 +1,21 @@
 import pytest
 from unittest.mock import MagicMock
 from types import SimpleNamespace
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
+from Src.config.bd import Base
 from Src.models.club import Club
 from Src.models.jugador import Jugador
+from Src.models.ligas import EstadisticasClub, Liga
 from Src.schemas.club_schemas import CrearClub
 from Src.services.club_services import (
     DatosUsuarioInvalidosError,
     ClubExistenteError,
+    calcular_puntos,
     crear_club,
+    obtener_ranking_clubes,
     obtener_todos_los_clubes,
     obtener_clubes_por_usuario
     )
@@ -125,3 +132,112 @@ def test_obtener_todos_los_clubes_devuelve_lista_vacia_si_no_hay_clubes():
     resultado = obtener_todos_los_clubes(db)
 
     assert resultado == []
+
+
+@pytest.mark.parametrize(
+    ("goles_a_favor", "goles_en_contra", "puntos"),
+    [(2, 1, 3), (1, 1, 2), (0, 1, 0)],
+)
+def test_calcular_puntos(goles_a_favor, goles_en_contra, puntos):
+    assert calcular_puntos(goles_a_favor, goles_en_contra) == puntos
+
+
+def test_obtener_ranking_clubes_agrega_solo_estadisticas_publicas():
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    db = sessionmaker(bind=engine)()
+    try:
+        club_publico = Club(
+            nombre_club="Publico",
+            avatar="publico.png",
+            id_usuario=1,
+        )
+        club_privado = Club(
+            nombre_club="Privado",
+            avatar="privado.png",
+            id_usuario=1,
+        )
+        club_sin_partidos = Club(
+            nombre_club="Nuevo",
+            avatar="nuevo.png",
+            id_usuario=1,
+        )
+        db.add_all([club_publico, club_privado, club_sin_partidos])
+        db.flush()
+
+        liga_publica = Liga(
+            nombre_liga="Liga publica",
+            duracion_partido=10,
+            min_equipos=2,
+            max_equipos=8,
+            privada=False,
+            creador_club_id=club_publico.id,
+        )
+        liga_privada = Liga(
+            nombre_liga="Liga privada",
+            duracion_partido=10,
+            min_equipos=2,
+            max_equipos=8,
+            privada=True,
+            creador_club_id=club_privado.id,
+        )
+        db.add_all([liga_publica, liga_privada])
+        db.flush()
+        db.add_all(
+            [
+                EstadisticasClub(
+                    liga_id=liga_publica.id,
+                    club_id=club_publico.id,
+                    puntos=3,
+                    goles_a_favor=2,
+                    goles_en_contra=1,
+                ),
+                EstadisticasClub(
+                    liga_id=liga_privada.id,
+                    club_id=club_privado.id,
+                    puntos=99,
+                    goles_a_favor=20,
+                    goles_en_contra=0,
+                ),
+            ]
+        )
+        db.commit()
+
+        ranking = obtener_ranking_clubes(db)
+
+        assert ranking == [
+            {
+                "club_id": club_publico.id,
+                "nombre": "Publico",
+                "avatar": "publico.png",
+                "puntos": 3,
+                "goles_a_favor": 2,
+                "goles_en_contra": 1,
+                "diferencia_de_goles": 1,
+            },
+            {
+                "club_id": club_sin_partidos.id,
+                "nombre": "Nuevo",
+                "avatar": "nuevo.png",
+                "puntos": 0,
+                "goles_a_favor": 0,
+                "goles_en_contra": 0,
+                "diferencia_de_goles": 0,
+            },
+            {
+                "club_id": club_privado.id,
+                "nombre": "Privado",
+                "avatar": "privado.png",
+                "puntos": 0,
+                "goles_a_favor": 0,
+                "goles_en_contra": 0,
+                "diferencia_de_goles": 0,
+            },
+        ]
+    finally:
+        db.close()
+        engine.dispose()
