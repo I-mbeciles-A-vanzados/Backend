@@ -726,6 +726,15 @@ async def _notificar_torneo(liga_id: int, mensaje: dict) -> None:
             liga_id,
         )
 
+    if mensaje.get("event") == "liga_finalizada":
+        try:
+            await websocket_manager.broadcast(mensaje)
+        except Exception:
+            logger.exception(
+                "No se pudo publicar el cierre global de la liga %s",
+                liga_id,
+            )
+
 
 def _preparar_siguiente_fecha(liga_id: int) -> dict:
     with SessionLocal() as db:
