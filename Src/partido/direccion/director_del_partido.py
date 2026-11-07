@@ -396,6 +396,7 @@ class DirectorDelPartido:
 
         # 5. PUBLICAR EL NUEVO ESTADO.
         mensaje_tick = crear_mensaje_tick(estado)
+        mensaje_tick["tiempo_transcurrido"] = estado.tick_actual * DURACION_TICK_SEGUNDOS
 
         await websocket_manager.broadcast_a_partido(
             estado.partido_id,
