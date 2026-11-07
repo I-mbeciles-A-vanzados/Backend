@@ -466,6 +466,8 @@ def obtener_fixture(liga_id: int, db: Session) -> dict:
             "club_invitado_nombre": partido.club_invitado.nombre_club,
             "club_invitado_avatar": partido.club_invitado.avatar,
             "estado": partido.estado,
+            "goles_club_creador": partido.goles_club_creador,
+            "goles_club_invitado": partido.goles_club_invitado,
         })
 
     return {
