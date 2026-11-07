@@ -60,3 +60,154 @@ def _crear_funcion_patrulla(
 
     return patrullar
 
+
+# "envuelve" la funcion de patrulla en un ComportamientoCargado, 
+# para poder asignarlo a un jugador (CerebroLocal espera un objeto 
+# que tenga el metodo ejecutar(contexto))
+def _crear_patrulla(
+    comienza_hacia_abajo: bool,
+) -> ComportamientoCargado:
+    return ComportamientoCargado(
+        id_comportamiento=_ID_PATRULLA,
+        nombre="patrulla_vertical",
+        _funcion=_crear_funcion_patrulla(comienza_hacia_abajo),
+    )
+
+
+# Construye un equipo completo en memoria, 3 titulares y 3 suplentes, 
+# con un comportamiento de prueba en el primer titular.
+def _crear_equipo(
+    id_club: int,
+    primer_id_jugador: int,
+    nombre: str,
+    avatar: str,
+    posiciones: tuple[tuple[int, int], ...],
+    es_local: bool,
+    comportamiento_prueba: ComportamientoCargado | None = None,
+) -> EquipoEnPartido:
+    jugadores = []
+
+    for indice in range(6):
+        es_titular = indice < 3
+        comportamiento = None
+
+        if es_titular:
+            if indice == 0 and comportamiento_prueba is not None:
+                comportamiento = comportamiento_prueba
+            else:
+                comportamiento = _crear_patrulla(
+                    comienza_hacia_abajo=(indice % 2 == 0),
+                )
+
+        jugadores.append(
+            JugadorEnPartido(
+                id_jugador=primer_id_jugador - indice,
+                pacss=Pacss(
+                    power=60,
+                    agility=60,
+                    control=60,
+                    speed=60,
+                    strength=60,
+                ),
+                posicion_inicial=(
+                    posiciones[indice] if es_titular else (0, 0)
+                ),
+                es_titular=es_titular,
+                id_comportamiento=(
+                    comportamiento.id_comportamiento
+                    if comportamiento is not None
+                    else None
+                ),
+                comportamiento_cargado=comportamiento,
+                dorsal=indice + 1,
+                nombre_jugador=f"Jugador {indice + 1}",
+            )
+        )
+
+    return EquipoEnPartido(
+        id_club=id_club,
+        jugadores=jugadores,
+        arco_propio=(
+            Cancha.arco_izquierdo if es_local else Cancha.arco_derecho
+        ),
+        arco_contrincante=(
+            Cancha.arco_derecho if es_local else Cancha.arco_izquierdo
+        ),
+        nombre_club=nombre,
+        avatar=avatar,
+    )
+
+
+def iniciar_prueba_comportamiento(
+    comportamiento_id: int,
+    usuario_id: int,
+    db: Session,
+) -> tuple[int, DirectorDelPartido]:
+    """
+    Prepara una simulación de prueba sin escribir en la base de datos.
+    """
+    with db.no_autoflush:
+        comportamiento = db.get(Comportamiento, comportamiento_id)
+
+        if comportamiento is None:
+            raise ComportamientoNoExisteError(
+                "El comportamiento solicitado no existe"
+            )
+
+        if comportamiento.id_usuario != usuario_id:
+            raise AccesoComportamientoDenegadoError(
+                "El comportamiento no pertenece al usuario"
+            )
+
+    # convierte el codigo en un comportamiento ejecutable
+    comportamiento_cargado = cargar_comportamiento(
+        comportamiento_id,
+        PRIMITIVAS,
+    )
+
+    # preparacionde los escenarios de prueba
+    equipo_prueba = _crear_equipo(
+        id_club=-1,
+        primer_id_jugador=-1,
+        nombre="Equipo de prueba",
+        avatar="",
+        posiciones=((50, 25), (30, 23), (40, 27)),
+        es_local=True,
+        comportamiento_prueba=comportamiento_cargado,
+    )
+
+    equipo_rival = _crear_equipo(
+        id_club=-2,
+        primer_id_jugador=-7,
+        nombre="Equipo rival",
+        avatar="",
+        posiciones=((60, 23), (70, 25), (80, 27)),
+        es_local=False,
+    )
+
+    prueba_id = next(_ids_pruebas)
+
+    estado = EstadoPartido(
+        equipo_prueba,
+        equipo_rival,
+        Cancha.mediocampo,
+        prueba_id,
+    )
+
+    posiciones_saque = {
+        jugador.id_jugador: jugador.posicion_tick
+        for equipo in estado.equipos
+        for jugador in equipo.jugadores
+    }
+
+    # crea el director del partido para ejecutar la simulacion
+    director = DirectorDelPartido(
+        estado=estado,
+        cerebro=CerebroLocal(),
+        motor=MotorDeJuego(),
+        total_ticks_partido=TICKS_PRUEBA,
+        posicion_pelota_saque=Cancha.mediocampo,
+        posiciones_jugadores_saque=posiciones_saque,
+    )
+
+    return prueba_id, director
