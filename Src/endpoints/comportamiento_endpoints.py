@@ -122,5 +122,4 @@ async def crear_prueba_comportamiento_endpoint(
     )
     return {
         "prueba_id": prueba_id,
-      #  "websocket_url": f"/ws/pruebas/{prueba_id}",
     }
