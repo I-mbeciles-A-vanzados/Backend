@@ -79,6 +79,11 @@ def test_endpoint_y_ws_ejecutan_preview_completa(cliente, escenario, monkeypatch
     (service.AccesoComportamientoDenegadoError('Sin acceso'), 403),
     (ErrorDeCargaDeComportamiento(9, 'Prueba', 'inválido'), 422),
 ])
+def test_endpoint_traduce_errores(cliente, monkeypatch, error, codigo):
+    monkeypatch.setattr(endpoints, 'iniciar_prueba_comportamiento', MagicMock(side_effect=error))
+    assert cliente[0].post('/usuario/comportamientos/9/prueba').status_code == codigo
+    assert not pendientes.pruebas_pendientes
+
 
 def test_planteles_y_patrullas(escenario, monkeypatch):
     identificador, director = service.iniciar_prueba_comportamiento(9, 7, escenario)
@@ -91,6 +96,14 @@ def test_planteles_y_patrullas(escenario, monkeypatch):
     for equipo in estado.equipos:
         assert len(equipo.titulares) == len(equipo.suplentes) == 3
         assert all(j.comportamiento_cargado is None for j in equipo.suplentes)
+    izquierda, derecha = estado.equipos
+    assert [j.posicion_tick for j in izquierda.titulares] == [
+        (25, 25), (25, 12), (25, 38),
+    ]
+    assert [j.posicion_tick for j in derecha.titulares] == [
+        (75, 25), (75, 12), (75, 38),
+    ]
+    assert izquierda.titulares[0].id_comportamiento == 9
     titulares = [j for e in estado.equipos for j in e.titulares]
     assert sum(j.id_comportamiento == 9 for j in titulares) == 1
     patrullas = [j for j in titulares if j.id_comportamiento != 9]
@@ -103,7 +116,7 @@ def test_planteles_y_patrullas(escenario, monkeypatch):
         for _ in range(100):
             await director.ejecutar_tick()
             for jugador in patrullas:
-                assert 22 <= jugador.posicion_tick.y <= 28
+                assert abs(jugador.posicion_tick.y - iniciales[jugador.id_jugador].y) <= 3
                 if jugador.posicion_tick != iniciales[jugador.id_jugador]:
                     se_movieron.add(jugador.id_jugador)
     asyncio.run(ejecutar())
