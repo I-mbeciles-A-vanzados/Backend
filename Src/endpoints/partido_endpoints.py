@@ -9,6 +9,7 @@ from ..config.security import obtener_id_usuario_actual, obtener_user_id_desde_t
 from ..models.partido import Partido
 from ..schemas.partido_schemas import (
     AmistosoResponse,
+    AmistososPendientesResponse,
     CambiarComportamientoRequest,
     CrearAmistosoRequest,
     SolicitarCambioRequest,
@@ -17,9 +18,11 @@ from ..schemas.partido_schemas import (
 from ..services.partido_service import (
     AccesoAmistosoDenegadoError,
     AmistosoNoDisponibleError,
+    ClubNoExisteError,
     ErrorDeCargaEnPartidoError,
     RequisitosAmistosoNoCumplidosError,
     crear_amistoso,
+    obtener_amistosos_pendientes,
     AmistosoNoExisteError,
     rechazar_partido,
     unirse_amistoso,
@@ -43,6 +46,30 @@ from ..services.comportamiento_partido_service import (
 from ..ws.websocket_manager import websocket_manager
 
 router = APIRouter()
+
+
+@router.get(
+    "/amistosos/{club_id}/pendientes",
+    response_model=AmistososPendientesResponse,
+    status_code=status.HTTP_200_OK,
+)
+def obtener_amistosos_pendientes_endpoint(
+    club_id: int,
+    usuario_id: int = Depends(obtener_id_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    try:
+        return obtener_amistosos_pendientes(club_id, usuario_id, db)
+    except ClubNoExisteError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+    except AccesoAmistosoDenegadoError as error:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(error),
+        ) from error
 
 
 @router.post("/amistoso/{partido_id}/unirse", status_code=status.HTTP_202_ACCEPTED)
