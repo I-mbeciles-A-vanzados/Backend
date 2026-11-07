@@ -28,6 +28,7 @@ from ..partido.modelos.jugador_en_partido import (
     Pacss,
 )
 from .cambio_partido_service import guardar_cambios_aplicados
+from .club_services import calcular_puntos
 
 
 class RequisitosAmistosoNoCumplidosError(Exception):
@@ -720,7 +721,7 @@ def guardar_resultado_liga(
                 victoria = int(favor > contra)
                 empate = int(favor == contra)
                 derrota = int(favor < contra)
-                puntos = 3 * victoria + 2 * empate
+                puntos = calcular_puntos(favor, contra)
 
                 estadisticas = db.execute(
                     update(EstadisticasClub)
