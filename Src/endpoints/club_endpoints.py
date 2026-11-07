@@ -2,13 +2,18 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from ..config.bd import get_db
 
-from ..schemas.club_schemas import CrearClub, MisClubesResponse
+from ..schemas.club_schemas import (
+    CrearClub,
+    MisClubesResponse,
+    RankingClubesResponse,
+)
 from ..services.club_services import (
     DatosUsuarioInvalidosError,
     ClubExistenteError,
     crear_club,
     obtener_todos_los_clubes,
-    obtener_clubes_por_usuario
+    obtener_clubes_por_usuario,
+    obtener_ranking_clubes,
 )
 
 from ..config.security import obtener_id_usuario_actual
@@ -70,3 +75,8 @@ def obtener_todos_los_clubs_existentes(db: Session = Depends(get_db)):
             for club in clubes
         ]
     }
+
+
+@router.get('/ranking', response_model=RankingClubesResponse, status_code=200)
+def obtener_ranking_global(db: Session = Depends(get_db)):
+    return {"clubs": obtener_ranking_clubes(db)}
