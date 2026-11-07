@@ -62,6 +62,7 @@ class DirectorDelPartido:
         posiciones_jugadores_saque: Mapping[int, object],
         selecciones_por_jugador: Mapping[int, int] | None = None,
         guardar_cambios=None,
+        ejecucion_continua: bool = False,
     ):
         """
         posicion_pelota_saque:
@@ -110,6 +111,7 @@ class DirectorDelPartido:
         self._estado = estado
         self._cerebro = cerebro
         self._motor = motor
+        self._ejecucion_continua = ejecucion_continua
         self._total_ticks_partido = total_ticks_partido
         self._saque_pelota = posicion_pelota_saque
         self._saque_jugadores = dict(posiciones_jugadores_saque)
@@ -153,8 +155,8 @@ class DirectorDelPartido:
 
     async def _jugar(self) -> None:
         """
-        Ejecuta el partido en cuatro tiempos separados por tres
-        entretiempos.
+        Ejecuta el partido en cuatro tiempos con entretiempos,
+        o en un único tiempo si se configura ejecución continua.
 
         La suma de los ticks ejecutados coincide con la duración
         total configurada. Durante los entretiempos no se ejecutan
@@ -179,24 +181,25 @@ class DirectorDelPartido:
             timeout=TIMEOUT_INICIO_PARTIDO_SEGUNDOS,
         )
 
-        # 2. Repartir los ticks entre los cuatro tiempos.
+        # 2. Repartir los ticks entre los tiempos configurados.
         # Los ticks sobrantes se distribuyen entre los primeros
         # tiempos para no perder ni duplicar ninguno.
+        cantidad_tiempos = 1 if self._ejecucion_continua else CANTIDAD_TIEMPOS
         ticks_base = (
-            self._total_ticks_partido // CANTIDAD_TIEMPOS
+            self._total_ticks_partido // cantidad_tiempos
         )
         ticks_sobrantes = (
-            self._total_ticks_partido % CANTIDAD_TIEMPOS
+            self._total_ticks_partido % cantidad_tiempos
         )
 
         ticks_por_tiempo = [
             ticks_base + (
                 1 if indice < ticks_sobrantes else 0
             )
-            for indice in range(CANTIDAD_TIEMPOS)
+            for indice in range(cantidad_tiempos)
         ]
 
-        # 3. Ejecutar los cuatro tiempos y sus entretiempos.
+        # 3. Ejecutar los tiempos y sus entretiempos.
         for indice_tiempo, cantidad_ticks in enumerate(
             ticks_por_tiempo
         ):
@@ -210,7 +213,7 @@ class DirectorDelPartido:
                     )
 
             # Después de los tiempos 1, 2 y 3 hay un entretiempo.
-            if indice_tiempo < CANTIDAD_TIEMPOS - 1:
+            if indice_tiempo < cantidad_tiempos - 1:
                 try:
                     await self.entretiempo(
                         numero_entretiempo=indice_tiempo + 1
