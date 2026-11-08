@@ -14,6 +14,7 @@ from Src.partido.modelos.estado_partido import EstadoPartido
 import math
 
 MASA_JUGADOR = 3
+MASA_POR_PUNTO_STRENGTH = 0.01
 MASA_PELOTA = 1
 
 RADIO_PELOTA = 0.8
@@ -60,7 +61,10 @@ class MotorDeJuego:
         self.cuerpos_jugadores = {}
         for equipo in estado.equipos:
             for jugador in equipo.jugadores:
-                cuerpo = self._crear_cuerpo_jugador(jugador.posicion_tick)
+                cuerpo = self._crear_cuerpo_jugador(
+                    jugador.posicion_tick,
+                    jugador.pacss.strength,
+                )
                 self.cuerpos_jugadores[jugador.id_jugador] = cuerpo
                 forma = next(
                     forma
@@ -189,8 +193,8 @@ class MotorDeJuego:
         self.espacio.add(cuerpo, forma)
         return cuerpo
 
-    def _crear_cuerpo_jugador(self, pos_inicial):
-        masa = MASA_JUGADOR
+    def _crear_cuerpo_jugador(self, pos_inicial, strength):
+        masa = MASA_JUGADOR + strength * MASA_POR_PUNTO_STRENGTH
         radio = RADIO_JUGADOR
 
         cuerpo = pymunk.Body(masa, math.inf)
@@ -209,28 +213,27 @@ class MotorDeJuego:
         self,
         estado: EstadoPartido,
     ) -> None:
-        self._limitar_velocidad(
-            self.cuerpo_pelota,
-            VELOCIDAD_MAXIMA_PELOTA,
-            VELOCIDAD_MINIMA_PELOTA,
-        )
-        for id_jugador, cuerpo in self.cuerpos_jugadores.items():
-            self._limitar_velocidad(
-                cuerpo,
-                estado.jugador(id_jugador).pacss.speed,
-            )
-
-    @staticmethod
-    def _limitar_velocidad(
-        cuerpo: pymunk.Body,
-        velocidad_maxima: float,
-        velocidad_minima: float = 0.0,
-    ) -> None:
-        velocidad = cuerpo.velocity
-        if velocidad.length > velocidad_maxima:
-            cuerpo.velocity = velocidad.normalized() * velocidad_maxima
-        elif velocidad.length < velocidad_minima:
-            cuerpo.velocity = (0, 0)
+        cuerpos = [
+            (
+                self.cuerpo_pelota,
+                VELOCIDAD_MAXIMA_PELOTA,
+                VELOCIDAD_MINIMA_PELOTA,
+            ),
+            *(
+                (
+                    cuerpo,
+                    estado.jugador(id_jugador).pacss.speed,
+                    0.0,
+                )
+                for id_jugador, cuerpo in self.cuerpos_jugadores.items()
+            ),
+        ]
+        for cuerpo, velocidad_maxima, velocidad_minima in cuerpos:
+            velocidad = cuerpo.velocity
+            if velocidad.length > velocidad_maxima:
+                cuerpo.velocity = velocidad.normalized() * velocidad_maxima
+            elif velocidad.length < velocidad_minima:
+                cuerpo.velocity = (0, 0)
 
     def _rebote_intenso_en_pared(
         self,
@@ -281,14 +284,41 @@ class MotorDeJuego:
             min(ANCHO_CANCHA, max(0, y)),
         )
 
-    def sincronizar_estado(self, estado: EstadoPartido) -> None:
+    def sincronizar_estado(
+        self,
+        estado: EstadoPartido,
+        *,
+        jugadores_a_recrear=(),
+    ) -> None:
         self.cuerpo_pelota.position = tuple(estado.posicion_pelota)
         self.cuerpo_pelota.velocity = (0, 0)
+        for id_jugador in jugadores_a_recrear:
+            cuerpo_anterior = self.cuerpos_jugadores[id_jugador]
+            self.espacio.remove(*cuerpo_anterior.shapes, cuerpo_anterior)
+            jugador = estado.jugador(id_jugador)
+            self.cuerpos_jugadores[id_jugador] = (
+                self._crear_cuerpo_jugador(
+                    jugador.posicion_tick,
+                    jugador.pacss.strength,
+                )
+            )
+
         for equipo in estado.equipos:
             for jugador in equipo.jugadores:
                 cuerpo = self.cuerpos_jugadores[jugador.id_jugador]
                 cuerpo.position = tuple(jugador.posicion_tick)
                 cuerpo.velocity = (0, 0)
+                forma = next(
+                    forma
+                    for forma in cuerpo.shapes
+                    if isinstance(forma, pymunk.Circle)
+                )
+                forma.filter = (
+                    pymunk.ShapeFilter(categories=CATEGORIA_JUGADOR)
+                    if jugador.es_titular
+                    else pymunk.ShapeFilter(mask=0)
+                )
+                self.espacio.reindex_shapes_for_body(cuerpo)
 
     def _detectar_goles(
         self,
