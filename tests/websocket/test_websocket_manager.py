@@ -191,3 +191,48 @@ def test_partido_terminado_no_reenvia_aviso_para_redirigir():
     asyncio.run(manager.conectar(1, websocket))
     websocket.send_json.assert_not_awaited()
     assert manager.inicios_partido_liga == {}
+
+
+
+def test_reconexion_en_pausa_recibe_cambios_completos_y_alineacion():
+    manager = WebSocketManager()
+    inicio = {"evento": "inicio_partido", "club_izquierda": {
+        "club_id": 1, "titulares": [{"seleccion_partido_id": 123}],
+        "suplentes": [{"seleccion_partido_id": 456}]}}
+    cambio = {"club_id": 1, "sale": 123, "entra": 456,
+              "sale_nombre": "Juan", "entra_nombre": "Pedro",
+              "sale_dorsal": 3, "entra_dorsal": 7}
+    asyncio.run(manager.broadcast_a_partido(10, inicio))
+    pausa = {"evento": "entretiempo", "cambios": [cambio]}
+    asyncio.run(manager.broadcast_a_partido(10, pausa))
+    websocket = AsyncMock()
+    asyncio.run(manager.conectar_partido(10, websocket))
+    recibido = websocket.send_json.await_args.args[0]
+    assert recibido["estado"] == "ENTRETIEMPO"
+    assert recibido["cambios_entretiempo"] == [cambio]
+    assert recibido["club_izquierda"]["titulares"] == [{"seleccion_partido_id": 456}]
+    pausa["cambios"].clear()
+    assert manager.inicios_partido[10]["cambios_entretiempo"] == [cambio]
+
+
+def test_nuevo_entretiempo_sin_cambios_reemplaza_lista_anterior():
+    manager = WebSocketManager()
+    asyncio.run(manager.broadcast_a_partido(10, {"evento": "inicio_partido"}))
+    manager.inicios_partido[10]["cambios_entretiempo"] = [{"sale": 123}]
+    asyncio.run(manager.broadcast_a_partido(10, {"evento": "entretiempo", "cambios": []}))
+    websocket = AsyncMock()
+    asyncio.run(manager.conectar_partido(10, websocket))
+    assert websocket.send_json.await_args.args[0]["cambios_entretiempo"] == []
+
+
+def test_reanudar_o_finalizar_quita_cambios_del_snapshot():
+    for evento in ("tick", "partido_finalizado"):
+        manager = WebSocketManager()
+        asyncio.run(manager.broadcast_a_partido(10, {"evento": "inicio_partido"}))
+        asyncio.run(manager.broadcast_a_partido(10, {"evento": "entretiempo", "cambios": []}))
+        asyncio.run(manager.broadcast_a_partido(10, {"evento": evento}))
+        websocket = AsyncMock()
+        asyncio.run(manager.conectar_partido(10, websocket))
+        recibido = websocket.send_json.await_args_list[0].args[0]
+        assert "cambios_entretiempo" not in recibido
+        assert recibido["estado"] == ("JUGANDO" if evento == "tick" else "FINALIZADO")

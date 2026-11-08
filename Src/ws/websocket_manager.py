@@ -111,9 +111,11 @@ class WebSocketManager:
                 if campo in mensaje:
                     inicio[campo] = deepcopy(mensaje[campo])
             inicio["estado"] = "JUGANDO"
+            inicio.pop("cambios_entretiempo", None)
         elif evento == "entretiempo" and partido_id in self.inicios_partido:
             inicio = self.inicios_partido[partido_id]
             inicio["estado"] = "ENTRETIEMPO"
+            inicio["cambios_entretiempo"] = deepcopy(mensaje.get("cambios", []))
             for cambio in mensaje.get("cambios", []):
                 for lado in ("club_izquierda", "club_derecha"):
                     equipo = inicio.get(lado, {})
@@ -132,6 +134,7 @@ class WebSocketManager:
             self.finales_partido.move_to_end(partido_id)
             if partido_id in self.inicios_partido:
                 self.inicios_partido[partido_id]["estado"] = "FINALIZADO"
+                self.inicios_partido[partido_id].pop("cambios_entretiempo", None)
             while len(self.finales_partido) > self.max_partidos_finalizados:
                 antiguo, _ = self.finales_partido.popitem(last=False)
                 self.inicios_partido.pop(antiguo, None)
