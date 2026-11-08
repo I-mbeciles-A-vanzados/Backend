@@ -216,7 +216,7 @@ def iniciar_prueba_comportamiento(
     director = DirectorDelPartido(
         estado=estado,
         cerebro=CerebroLocal(),
-        motor=MotorDeJuego(),
+        motor=MotorDeJuego(estado),
         total_ticks_partido=TICKS_PRUEBA,
         ejecucion_continua=True,
         posicion_pelota_saque=Cancha.mediocampo,

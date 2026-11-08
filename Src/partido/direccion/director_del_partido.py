@@ -63,6 +63,7 @@ class DirectorDelPartido:
         selecciones_por_jugador: Mapping[int, int] | None = None,
         guardar_cambios=None,
         actualizar_estado_partido: Callable[[str], None] | None = None,
+        ejecucion_continua: bool = False,
     ):
         """
         posicion_pelota_saque:
@@ -121,6 +122,7 @@ class DirectorDelPartido:
         })
         self._guardar_cambios = guardar_cambios
         self._actualizar_estado_partido = actualizar_estado_partido
+        self._ejecucion_continua = ejecucion_continua
         self._ultimo_entretiempo = 0
         self._finalizado = False
         self._error_partido = None
@@ -341,49 +343,56 @@ class DirectorDelPartido:
             timeout=TIMEOUT_INICIO_PARTIDO_SEGUNDOS,
         )
 
-        # 2. Repartir los ticks entre los cuatro tiempos.
-        # Los ticks sobrantes se distribuyen entre los primeros
-        # tiempos para no perder ni duplicar ninguno.
-        ticks_base = (
-            self._total_ticks_partido // CANTIDAD_TIEMPOS
-        )
-        ticks_sobrantes = (
-            self._total_ticks_partido % CANTIDAD_TIEMPOS
-        )
-
-        ticks_por_tiempo = [
-            ticks_base + (
-                1 if indice < ticks_sobrantes else 0
-            )
-            for indice in range(CANTIDAD_TIEMPOS)
-        ]
-
-        # 3. Ejecutar los cuatro tiempos y sus entretiempos.
-        for indice_tiempo, cantidad_ticks in enumerate(
-            ticks_por_tiempo
-        ):
-            for indice_tick in range(cantidad_ticks):
+        # 2. Ejecutar los ticks.
+        if self._ejecucion_continua:
+            for indice_tick in range(self._total_ticks_partido):
                 await self.ejecutar_tick()
+                if indice_tick < self._total_ticks_partido - 1:
+                    await asyncio.sleep(DURACION_TICK_SEGUNDOS)
+        else:
+            # Repartir los ticks entre los cuatro tiempos.
+            # Los ticks sobrantes se distribuyen entre los primeros
+            # tiempos para no perder ni duplicar ninguno.
+            ticks_base = (
+                self._total_ticks_partido // CANTIDAD_TIEMPOS
+            )
+            ticks_sobrantes = (
+                self._total_ticks_partido % CANTIDAD_TIEMPOS
+            )
 
-                # No esperar después del último tick de cada tiempo.
-                if indice_tick < cantidad_ticks - 1:
-                    await asyncio.sleep(
-                        DURACION_TICK_SEGUNDOS
-                    )
+            ticks_por_tiempo = [
+                ticks_base + (
+                    1 if indice < ticks_sobrantes else 0
+                )
+                for indice in range(CANTIDAD_TIEMPOS)
+            ]
 
-            # Después de los tiempos 1, 2 y 3 hay un entretiempo.
-            if indice_tiempo < CANTIDAD_TIEMPOS - 1:
-                try:
-                    await self.entretiempo(
-                        numero_entretiempo=indice_tiempo + 1
-                    )
-                except Exception as error:
-                    self._error_partido = str(error)
-                    logger.exception(
-                        "No se pudo completar el entretiempo del partido %s",
-                        self._estado.partido_id,
-                    )
-                    return
+            # 3. Ejecutar los cuatro tiempos y sus entretiempos.
+            for indice_tiempo, cantidad_ticks in enumerate(
+                ticks_por_tiempo
+            ):
+                for indice_tick in range(cantidad_ticks):
+                    await self.ejecutar_tick()
+
+                    # No esperar después del último tick de cada tiempo.
+                    if indice_tick < cantidad_ticks - 1:
+                        await asyncio.sleep(
+                            DURACION_TICK_SEGUNDOS
+                        )
+
+                # Después de los tiempos 1, 2 y 3 hay un entretiempo.
+                if indice_tiempo < CANTIDAD_TIEMPOS - 1:
+                    try:
+                        await self.entretiempo(
+                            numero_entretiempo=indice_tiempo + 1
+                        )
+                    except Exception as error:
+                        self._error_partido = str(error)
+                        logger.exception(
+                            "No se pudo completar el entretiempo del partido %s",
+                            self._estado.partido_id,
+                        )
+                        return
 
         self._finalizado = True
 
