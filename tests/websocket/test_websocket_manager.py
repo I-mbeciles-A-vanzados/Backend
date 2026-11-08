@@ -1,6 +1,8 @@
 import asyncio
 from unittest.mock import AsyncMock
 
+import pytest
+
 from Src.ws.websocket_manager import WebSocketManager
 
 
@@ -157,3 +159,35 @@ def test_reconexion_en_entretiempo_recibe_los_roles_actualizados():
     assert recibido["estado"] == "ENTRETIEMPO"
     assert recibido["club_izquierda"]["titulares"] == [{"seleccion_partido_id": 456}]
     assert recibido["club_izquierda"]["suplentes"] == [{"seleccion_partido_id": 123}]
+
+
+def aviso_partido_liga(partido_id=10):
+    return {"event": "partido_liga_iniciado", "liga_id": 7,
+            "partido_id": partido_id, "club_creador": {"club_id": 1},
+            "club_invitado": {"club_id": 2}}
+
+
+def test_reconexion_clubes_recibe_ultimo_aviso_del_partido():
+    manager = WebSocketManager()
+    aviso = aviso_partido_liga()
+    asyncio.run(manager.broadcast_a_club(1, aviso))
+    aviso["numero_fecha"] = 2
+    asyncio.run(manager.broadcast_a_club(2, aviso))
+    for club_id in (1, 2):
+        websocket = AsyncMock()
+        asyncio.run(manager.conectar(club_id, websocket))
+        websocket.send_json.assert_awaited_once_with(aviso)
+    ajeno = AsyncMock()
+    asyncio.run(manager.conectar(3, ajeno))
+    ajeno.send_json.assert_not_awaited()
+    assert len(manager.inicios_partido_liga) == 1
+
+
+def test_partido_terminado_no_reenvia_aviso_para_redirigir():
+    manager = WebSocketManager()
+    asyncio.run(manager.broadcast_a_club(1, aviso_partido_liga()))
+    asyncio.run(manager.broadcast_a_partido(10, {"evento": "partido_finalizado"}))
+    websocket = AsyncMock()
+    asyncio.run(manager.conectar(1, websocket))
+    websocket.send_json.assert_not_awaited()
+    assert manager.inicios_partido_liga == {}
