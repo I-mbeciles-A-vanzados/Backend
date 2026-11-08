@@ -1,5 +1,5 @@
 import asyncio
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -75,6 +75,7 @@ def crear_director(
     cerebro=None,
     total_ticks_partido=0,
     posiciones_jugadores_saque=None,
+    actualizar_estado_partido=None,
 ):
     if posiciones_jugadores_saque is None:
         posiciones_jugadores_saque = {
@@ -90,6 +91,7 @@ def crear_director(
         total_ticks_partido=total_ticks_partido,
         posicion_pelota_saque=estado_partido.posicion_pelota,
         posiciones_jugadores_saque=posiciones_jugadores_saque,
+        actualizar_estado_partido=actualizar_estado_partido,
     )
 
 
@@ -132,6 +134,51 @@ def test_jugar_espera_y_envia_todos_los_eventos_del_partido(
     assert estado_partido.movimiento_pelota == (0, 0, 0)
     assert estado_partido.tick_actual == 1
     assert motor.estado_sincronizado is estado_partido
+
+
+def test_jugar_persiste_finalizacion_y_limpia_el_registro(
+    estado_partido,
+    monkeypatch,
+):
+    actualizar_estado = MagicMock()
+    monkeypatch.setattr(
+        websocket_manager,
+        "broadcast_a_partido",
+        AsyncMock(),
+    )
+    director = crear_director(
+        estado_partido,
+        MotorDeEventos(),
+        actualizar_estado_partido=actualizar_estado,
+    )
+
+    asyncio.run(director.jugar())
+
+    actualizar_estado.assert_called_once_with("FINALIZADO")
+    assert obtener(estado_partido.partido_id) is None
+
+
+def test_fallo_de_partido_persiste_error_y_limpia_el_registro(
+    estado_partido,
+    monkeypatch,
+):
+    actualizar_estado = MagicMock()
+    monkeypatch.setattr(
+        websocket_manager,
+        "broadcast_a_partido",
+        AsyncMock(side_effect=RuntimeError("websocket caído")),
+    )
+    director = crear_director(
+        estado_partido,
+        MotorDeEventos(),
+        actualizar_estado_partido=actualizar_estado,
+    )
+
+    with pytest.raises(RuntimeError, match="websocket caído"):
+        asyncio.run(director.jugar())
+
+    actualizar_estado.assert_called_once_with("ERROR")
+    assert obtener(estado_partido.partido_id) is None
 
 
 def test_ejecutar_tick_decide_por_titular_y_publica_sin_gol(
