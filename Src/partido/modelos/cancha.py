@@ -7,6 +7,8 @@ from typing import NamedTuple
 LARGO_CANCHA = 100   # eje x
 ANCHO_CANCHA = 50    # eje y
 
+LARGO_ARCOS = 5 # semiancho del arco: apertura total de 10 unidades
+ANCHO_PAREDES = 2
 
 class Posicion(NamedTuple):
 
@@ -38,5 +40,4 @@ def validar_posicion(valor) -> Posicion:
             f"({LARGO_CANCHA} x {ANCHO_CANCHA})"
         )
     return posicion
-
 

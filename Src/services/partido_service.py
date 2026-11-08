@@ -1,37 +1,42 @@
 from sqlalchemy import update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
-from ..config.bd import SessionLocal
 
+from ..config.bd import SessionLocal
 from ..models.club import Club
 from ..models.comportamiento import Comportamiento
 from ..models.jugador import Jugador
 from ..models.partido import Partido, SeleccionPartido
-from ..schemas.partido_schemas import (
-    CrearAmistosoRequest,
-    UnirseAmistosoRequest,
-)
-from ..partido.cerebro.cerebro_jugador import CerebroLocal
+from ..schemas.partido_schemas import CrearAmistosoRequest, UnirseAmistosoRequest
 from ..partido.cerebro.comportamiento.cargador import (
     ErrorDeCargaDeComportamiento,
     cargar_comportamiento,
 )
 from ..partido.cerebro.comportamiento.primitivas import PRIMITIVAS
+from ..partido.cerebro.cerebro_jugador import CerebroLocal
 from ..partido.direccion.director_del_partido import DirectorDelPartido
 from ..partido.engine.motor_de_juego import MotorDeJuego
 from ..partido.modelos.cancha import Cancha
 from ..partido.modelos.equipo_en_partido import EquipoEnPartido
 from ..partido.modelos.estado_partido import EstadoPartido
-from ..partido.modelos.jugador_en_partido import (
-    JugadorEnPartido,
-    Pacss,
-)
+from ..partido.modelos.jugador_en_partido import JugadorEnPartido, Pacss
 from .cambio_partido_service import guardar_cambios_aplicados
+
+
+FORMACION_CREADOR = ((10, 15), (20, 25), (10, 35))
+FORMACION_INVITADO = ((90, 15), (80, 25), (90, 35))
+
+# Cuatro minutos de juego activo: cerca de un minuto por tiempo.
+TICKS_PARTIDO_AMISTOSO = 2400
+
+
+def _posicion_inicial_titular(indice: int, es_creador: bool) -> tuple[int, int]:
+    formacion = FORMACION_CREADOR if es_creador else FORMACION_INVITADO
+    return formacion[indice]
 
 
 class RequisitosAmistosoNoCumplidosError(Exception):
     pass
-
 
 class AmistosoNoExisteError(Exception):
     pass
@@ -49,12 +54,7 @@ class ErrorDeCargaEnPartidoError(Exception):
     pass
 
 
-def crear_amistoso(
-    datos: CrearAmistosoRequest,
-    usuario_id: int,
-    db: Session,
-) -> Partido:
-
+def crear_amistoso(datos: CrearAmistosoRequest, usuario_id: int, db: Session) -> Partido:
     club_creador = db.get(Club, datos.id_creador)
 
     if club_creador is None:
@@ -86,24 +86,17 @@ def crear_amistoso(
 
     comportamiento_propio = (
         db.query(Comportamiento)
-        .filter(
-            Comportamiento.id_usuario == usuario_id
-        )
+        .filter(Comportamiento.id_usuario == usuario_id)
         .first()
     )
 
     comportamiento_default = (
         db.query(Comportamiento)
-        .filter(
-            Comportamiento.id_usuario == 0
-        )
+        .filter(Comportamiento.id_usuario == 0)
         .first()
     )
 
-    if (
-        comportamiento_propio is None
-        and comportamiento_default is None
-    ):
+    if comportamiento_propio is None and comportamiento_default is None:
         raise RequisitosAmistosoNoCumplidosError(
             "No tienes comportamientos disponibles"
         )
@@ -120,39 +113,27 @@ def crear_amistoso(
         db.flush()
 
         jugadores_seleccionados = (
-            datos.seleccion.titulares
-            + datos.seleccion.suplentes
+            datos.seleccion.titulares + datos.seleccion.suplentes
         )
-
         if len(datos.seleccion.titulares) != 3:
             raise RequisitosAmistosoNoCumplidosError(
                 "La selección debe tener exactamente 3 titulares"
             )
-
         if len(datos.seleccion.suplentes) != 3:
             raise RequisitosAmistosoNoCumplidosError(
                 "La selección debe tener exactamente 3 suplentes"
             )
 
-        ids_jugadores = [
-            jugador.id_jugador
-            for jugador in jugadores_seleccionados
-        ]
-
+        ids_jugadores = [jugador.id_jugador for jugador in jugadores_seleccionados]
         if len(set(ids_jugadores)) != len(ids_jugadores):
             raise RequisitosAmistosoNoCumplidosError(
                 "La selección no puede tener jugadores repetidos"
             )
 
-        jugadores = (
-            db.query(Jugador)
-            .filter(
-                Jugador.id.in_(ids_jugadores),
-                Jugador.id_club == club_creador.id,
-            )
-            .all()
-        )
-
+        jugadores = db.query(Jugador).filter(
+            Jugador.id.in_(ids_jugadores),
+            Jugador.id_club == club_creador.id,
+        ).all()
         if len(jugadores) != len(ids_jugadores):
             raise RequisitosAmistosoNoCumplidosError(
                 "Todos los jugadores deben pertenecer al club creador"
@@ -162,33 +143,19 @@ def crear_amistoso(
             jugador.id_comportamiento
             for jugador in datos.seleccion.titulares
         }
-
-        if any(
-            id_comportamiento is None
-            for id_comportamiento in ids_comportamientos
-        ):
+        if any(id_comportamiento is None for id_comportamiento in ids_comportamientos):
             raise RequisitosAmistosoNoCumplidosError(
                 "Cada titular debe tener un comportamiento asignado"
             )
 
-        comportamientos = (
-            db.query(Comportamiento)
-            .filter(
-                Comportamiento.id.in_(ids_comportamientos),
-                (
-                    Comportamiento.id_usuario == usuario_id
-                )
-                | (
-                    Comportamiento.id_usuario == 0
-                ),
-            )
-            .all()
-        )
-
+        comportamientos = db.query(Comportamiento).filter(
+            Comportamiento.id.in_(ids_comportamientos),
+            (Comportamiento.id_usuario == usuario_id)
+            | (Comportamiento.id_usuario == 0),
+        ).all()
         if len(comportamientos) != len(ids_comportamientos):
             raise RequisitosAmistosoNoCumplidosError(
-                "Los comportamientos de los titulares "
-                "no están disponibles"
+                "Los comportamientos de los titulares no están disponibles"
             )
 
         for jugador in jugadores_seleccionados:
@@ -197,42 +164,29 @@ def crear_amistoso(
                     partido_id=amistoso.id,
                     club_id=club_creador.id,
                     jugador_id=jugador.id_jugador,
-                    es_titular=(
-                        jugador in datos.seleccion.titulares
-                    ),
+                    es_titular=jugador in datos.seleccion.titulares,
                     id_comportamiento=jugador.id_comportamiento,
                 )
             )
 
         db.commit()
         db.refresh(amistoso)
-
     except RequisitosAmistosoNoCumplidosError:
         db.rollback()
         raise
-
     except SQLAlchemyError as error:
         db.rollback()
-
         raise RequisitosAmistosoNoCumplidosError(
             "No se pudo guardar la selección del amistoso"
         ) from error
 
     return amistoso
 
-
-def rechazar_partido(
-    partido_id: int,
-    usuario_id: int,
-    db: Session,
-) -> dict:
-
+def rechazar_partido(partido_id: int, usuario_id: int, db: Session) -> dict:
     partido = db.get(Partido, partido_id)
 
     if partido is None:
-        raise AmistosoNoExisteError(
-            "El amistoso no existe"
-        )
+        raise AmistosoNoExisteError("El amistoso no existe")
 
     if partido.club_invitado.id_usuario != usuario_id:
         raise AmistosoNoExisteError(
@@ -240,7 +194,7 @@ def rechazar_partido(
         )
 
     datos_notificacion = {
-        "amistoso_id": partido.id,
+        "amistoso_id": partido.id,                 
         "estado": "RECHAZADO",
         "club_creador_id": partido.club_creador_id,
         "club_invitado_id": partido.club_invitado_id,
@@ -258,47 +212,27 @@ def unirse_amistoso(
     usuario_id: int,
     db: Session,
 ) -> DirectorDelPartido:
-
     partido = db.get(Partido, partido_id)
-
     if partido is None:
-        raise AmistosoNoExisteError(
-            "El amistoso no existe"
-        )
-
+        raise AmistosoNoExisteError("El amistoso no existe")
     if partido.club_invitado.id_usuario != usuario_id:
         raise AccesoAmistosoDenegadoError(
             "No tienes acceso al club invitado de este amistoso"
         )
-
     if partido.estado != "PENDIENTE":
-        raise AmistosoNoDisponibleError(
-            "El amistoso ya fue aceptado o finalizó"
-        )
+        raise AmistosoNoDisponibleError("El amistoso ya fue aceptado o finalizó")
 
-    _validar_seleccion(
-        datos,
-        partido.club_invitado_id,
-        usuario_id,
-        db,
-    )
+    _validar_seleccion(datos, partido.club_invitado_id, usuario_id, db)
 
     try:
         reservada = db.execute(
             update(Partido)
-            .where(
-                Partido.id == partido_id,
-                Partido.estado == "PENDIENTE",
-            )
+            .where(Partido.id == partido_id, Partido.estado == "PENDIENTE")
             .values(estado="INICIADO")
         )
-
         if reservada.rowcount != 1:
             db.rollback()
-
-            raise AmistosoNoDisponibleError(
-                "El amistoso ya fue aceptado o finalizó"
-            )
+            raise AmistosoNoDisponibleError("El amistoso ya fue aceptado o finalizó")
 
         for jugador in datos.titulares + datos.suplentes:
             db.add(
@@ -306,32 +240,22 @@ def unirse_amistoso(
                     partido_id=partido_id,
                     club_id=partido.club_invitado_id,
                     jugador_id=jugador.id_jugador,
-                    es_titular=(
-                        jugador in datos.titulares
-                    ),
-                    id_comportamiento=(
-                        jugador.id_comportamiento
-                    ),
+                    es_titular=jugador in datos.titulares,
+                    id_comportamiento=jugador.id_comportamiento,
                 )
             )
 
         db.flush()
-
         director = _crear_director(partido, db)
-
     except AmistosoNoDisponibleError:
         raise
-
     except ErrorDeCargaDeComportamiento as error:
         db.rollback()
-
         raise ErrorDeCargaEnPartidoError(
             "No se pudo cargar uno de los comportamientos del partido"
         ) from error
-
     except SQLAlchemyError as error:
         db.rollback()
-
         raise RequisitosAmistosoNoCumplidosError(
             "No se pudo guardar la selección del amistoso"
         ) from error
@@ -348,222 +272,142 @@ def _validar_seleccion(
     usuario_id: int,
     db: Session,
 ) -> None:
-
     if len(datos.titulares) != 3:
         raise RequisitosAmistosoNoCumplidosError(
             "La selección debe tener exactamente 3 titulares"
         )
-
     if len(datos.suplentes) != 3:
         raise RequisitosAmistosoNoCumplidosError(
             "La selección debe tener exactamente 3 suplentes"
         )
 
     seleccionados = datos.titulares + datos.suplentes
-
-    ids_jugadores = [
-        jugador.id_jugador
-        for jugador in seleccionados
-    ]
-
+    ids_jugadores = [jugador.id_jugador for jugador in seleccionados]
     if len(set(ids_jugadores)) != len(ids_jugadores):
         raise RequisitosAmistosoNoCumplidosError(
             "La selección no puede tener jugadores repetidos"
         )
 
-    jugadores = (
-        db.query(Jugador)
-        .filter(
-            Jugador.id.in_(ids_jugadores),
-            Jugador.id_club == club_id,
-        )
-        .all()
-    )
-
+    jugadores = db.query(Jugador).filter(
+        Jugador.id.in_(ids_jugadores), Jugador.id_club == club_id
+    ).all()
     if len(jugadores) != len(ids_jugadores):
         raise RequisitosAmistosoNoCumplidosError(
             "Todos los jugadores deben pertenecer al club invitado"
         )
 
     ids_comportamientos = {
-        jugador.id_comportamiento
-        for jugador in datos.titulares
+        jugador.id_comportamiento for jugador in datos.titulares
     }
-
     if None in ids_comportamientos:
         raise RequisitosAmistosoNoCumplidosError(
             "Cada titular debe tener un comportamiento asignado"
         )
-
-    comportamientos = (
-        db.query(Comportamiento)
-        .filter(
-            Comportamiento.id.in_(ids_comportamientos),
-            (
-                Comportamiento.id_usuario == usuario_id
-            )
-            | (
-                Comportamiento.id_usuario == 0
-            ),
-        )
-        .all()
-    )
-
+    comportamientos = db.query(Comportamiento).filter(
+        Comportamiento.id.in_(ids_comportamientos),
+        (Comportamiento.id_usuario == usuario_id) | (Comportamiento.id_usuario == 0),
+    ).all()
     if len(comportamientos) != len(ids_comportamientos):
         raise RequisitosAmistosoNoCumplidosError(
-            "Los comportamientos de los titulares "
-            "no están disponibles"
+            "Los comportamientos de los titulares no están disponibles"
         )
 
 
-def _crear_director(
-    partido: Partido,
-    db: Session,
-) -> DirectorDelPartido:
-    """
-    Construye el estado del partido y carga los comportamientos
-    de los titulares en cada JugadorEnPartido.
-
-    El director obtiene los comportamientos directamente desde
-    los jugadores; no mantiene una asignación separada.
-    """
-
-    selecciones = (
-        db.query(SeleccionPartido)
-        .filter(
-            SeleccionPartido.partido_id == partido.id
-        )
-        .all()
-    )
-
+def _crear_director(partido: Partido, db: Session) -> DirectorDelPartido:
+    selecciones = db.query(SeleccionPartido).filter(
+        SeleccionPartido.partido_id == partido.id
+    ).all()
     jugadores = {
         jugador.id: jugador
-        for jugador in (
-            db.query(Jugador)
-            .filter(
-                Jugador.id.in_([
-                    seleccion.jugador_id
-                    for seleccion in selecciones
-                ])
-            )
-            .all()
-        )
+        for jugador in db.query(Jugador).filter(
+            Jugador.id.in_([seleccion.jugador_id for seleccion in selecciones])
+        ).all()
     }
 
     equipos = []
-
     for club_id, arco_propio, arco_contrincante in (
-        (
-            partido.club_creador_id,
-            Cancha.arco_izquierdo,
-            Cancha.arco_derecho,
-        ),
-        (
-            partido.club_invitado_id,
-            Cancha.arco_derecho,
-            Cancha.arco_izquierdo,
-        ),
+        (partido.club_creador_id, Cancha.arco_izquierdo, Cancha.arco_derecho),
+        (partido.club_invitado_id, Cancha.arco_derecho, Cancha.arco_izquierdo),
     ):
-
-        jugadores_del_club = [
-            seleccion
-            for seleccion in selecciones
-            if seleccion.club_id == club_id
-        ]
-
+        club = db.get(Club, club_id)
+        jugadores_del_club = [s for s in selecciones if s.club_id == club_id]
         en_partido = []
         indice_titular = 0
-
         for seleccion in jugadores_del_club:
-
             jugador = jugadores[seleccion.jugador_id]
-
             if seleccion.es_titular:
-
-                profundidad = (10, 20, 30)[indice_titular]
-                indice_titular += 1
-
-                posicion_inicial = (
-                    (
-                        profundidad
-                        if club_id == partido.club_creador_id
-                        else 100 - profundidad
-                    ),
-                    25,
+                posicion_inicial = _posicion_inicial_titular(
+                    indice_titular,
+                    club_id == partido.club_creador_id,
                 )
-
+                indice_titular += 1
                 comportamiento_cargado = cargar_comportamiento(
                     seleccion.id_comportamiento,
                     PRIMITIVAS,
                 )
-
             else:
-                # Los suplentes no participan en la ejecución actual.
                 posicion_inicial = (0, 0)
                 comportamiento_cargado = None
+            en_partido.append(JugadorEnPartido(
+                id_jugador=jugador.id,
+                pacss=Pacss(
+                    jugador.power,
+                    jugador.agility,
+                    jugador.control,
+                    jugador.speed,
+                    jugador.strength
+                ),
+                posicion_inicial=posicion_inicial,
+                es_titular=seleccion.es_titular,
+                id_comportamiento=seleccion.id_comportamiento,
+                comportamiento_cargado=comportamiento_cargado,
+                dorsal=jugador.dorsal,
+                nombre_jugador=jugador.nombre_jugador,
+                seleccion_partido_id=seleccion.id,
+            ))
+        equipos.append(EquipoEnPartido(
+            club_id,
+            en_partido,
+            arco_propio,
+            arco_contrincante,
+            club.nombre_club,
+            club.avatar,
+        ))
 
-            en_partido.append(
-                JugadorEnPartido(
-                    id_jugador=jugador.id,
-                    pacss=Pacss(
-                        jugador.power,
-                        jugador.agility,
-                        jugador.control,
-                        jugador.speed,
-                        jugador.strength,
-                    ),
-                    posicion_inicial=posicion_inicial,
-                    es_titular=seleccion.es_titular,
-                    id_comportamiento=seleccion.id_comportamiento,
-                    comportamiento_cargado=comportamiento_cargado,
-                    dorsal=jugador.dorsal,
-                    nombre_jugador=jugador.nombre_jugador,
-                    seleccion_partido_id=seleccion.id,
-                )
-            )
-
-        club = db.get(Club, club_id)
-
-        if club is None:
-            raise RequisitosAmistosoNoCumplidosError(
-                f"El club con id {club_id} no existe"
-            )
-
-        equipos.append(
-            EquipoEnPartido(
-                club_id,
-                en_partido,
-                arco_propio,
-                arco_contrincante,
-                nombre_club=club.nombre_club,
-                avatar=club.avatar,
-            )
-        )
-
-    estado = EstadoPartido(
-        equipos[0],
-        equipos[1],
-        Cancha.mediocampo,
-        partido.id,
-    )
-
+    estado = EstadoPartido(equipos[0], equipos[1], Cancha.mediocampo, partido.id)
     posiciones_saque = {
         jugador.id_jugador: jugador.posicion_tick
         for equipo in equipos
         for jugador in equipo.jugadores
     }
 
-    partido_id = partido.id
+    def guardar_cambios(cambios: list[dict]) -> None:
+        with SessionLocal() as db_cambios:
+            guardar_cambios_aplicados(db_cambios, partido.id, cambios)
 
-    def guardar_cambios(cambios):
-        with SessionLocal() as sesion:
-            guardar_cambios_aplicados(sesion, partido_id, cambios)
+    def actualizar_estado_partido(estado: str) -> None:
+        with SessionLocal() as db_finalizacion:
+            resultado = db_finalizacion.execute(
+                update(Partido)
+                .where(
+                    Partido.id == partido.id,
+                    Partido.estado == "INICIADO",
+                )
+                .values(estado=estado)
+            )
+            if resultado.rowcount != 1:
+                db_finalizacion.rollback()
+                raise RuntimeError(
+                    f"No se pudo cerrar el partido {partido.id}: "
+                    "ya no estaba en estado INICIADO"
+                )
+            db_finalizacion.commit()
 
-    director = DirectorDelPartido(
-        estado=estado,
-        cerebro=CerebroLocal(),
-        motor=MotorDeJuego(),
-        total_ticks_partido=600,
+    return DirectorDelPartido(
+        estado,
+        CerebroLocal(),
+        MotorDeJuego(estado),
+        total_ticks_partido=TICKS_PARTIDO_AMISTOSO,
         posicion_pelota_saque=Cancha.mediocampo,
         posiciones_jugadores_saque=posiciones_saque,
         selecciones_por_jugador={
@@ -571,5 +415,5 @@ def _crear_director(
             for seleccion in selecciones
         },
         guardar_cambios=guardar_cambios,
+        actualizar_estado_partido=actualizar_estado_partido,
     )
-    return director
