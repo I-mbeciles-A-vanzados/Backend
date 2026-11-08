@@ -330,6 +330,7 @@ class DirectorDelPartido:
         await asyncio.sleep(
             DURACION_ENTRETIEMPO_SEGUNDOS
         )
+        self._restablecer_posiciones_de_saque()
 
     async def ejecutar_tick(self) -> None:
         """
@@ -432,12 +433,34 @@ class DirectorDelPartido:
         for titular, suplente, posicion_saque in preparados:
             sale, entra = titular.id_jugador, suplente.id_jugador
             titular.reemplazar_por(suplente)
+            suplente.mover_a(posicion_saque)
             self._saque_jugadores[sale] = (0, 0)
             self._saque_jugadores[entra] = posicion_saque
+
+        self._restablecer_posiciones_de_saque(
+            jugadores_a_recrear=tuple(
+                suplente.id_jugador
+                for _, suplente, _ in preparados
+            ),
+        )
 
         for id_club in self._cambios_pendientes:
             self._cambios_pendientes[id_club] = None
         return cambios
+
+    def _restablecer_posiciones_de_saque(
+        self,
+        *,
+        jugadores_a_recrear=(),
+    ) -> None:
+        self._estado.reposicionar(
+            self._saque_pelota,
+            self._saque_jugadores,
+        )
+        self._motor.sincronizar_estado(
+            self._estado,
+            jugadores_a_recrear=jugadores_a_recrear,
+        )
 
     @staticmethod
     def _ids_titulares_de(estado) -> list:
