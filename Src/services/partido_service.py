@@ -26,6 +26,9 @@ from .cambio_partido_service import guardar_cambios_aplicados
 FORMACION_CREADOR = ((10, 15), (20, 25), (10, 35))
 FORMACION_INVITADO = ((90, 15), (80, 25), (90, 35))
 
+# Cuatro minutos de juego activo: cerca de un minuto por tiempo.
+TICKS_PARTIDO_AMISTOSO = 2400
+
 
 def _posicion_inicial_titular(indice: int, es_creador: bool) -> tuple[int, int]:
     formacion = FORMACION_CREADOR if es_creador else FORMACION_INVITADO
@@ -382,11 +385,29 @@ def _crear_director(partido: Partido, db: Session) -> DirectorDelPartido:
         with SessionLocal() as db_cambios:
             guardar_cambios_aplicados(db_cambios, partido.id, cambios)
 
+    def actualizar_estado_partido(estado: str) -> None:
+        with SessionLocal() as db_finalizacion:
+            resultado = db_finalizacion.execute(
+                update(Partido)
+                .where(
+                    Partido.id == partido.id,
+                    Partido.estado == "INICIADO",
+                )
+                .values(estado=estado)
+            )
+            if resultado.rowcount != 1:
+                db_finalizacion.rollback()
+                raise RuntimeError(
+                    f"No se pudo cerrar el partido {partido.id}: "
+                    "ya no estaba en estado INICIADO"
+                )
+            db_finalizacion.commit()
+
     return DirectorDelPartido(
         estado,
         CerebroLocal(),
         MotorDeJuego(estado),
-        total_ticks_partido=600,
+        total_ticks_partido=TICKS_PARTIDO_AMISTOSO,
         posicion_pelota_saque=Cancha.mediocampo,
         posiciones_jugadores_saque=posiciones_saque,
         selecciones_por_jugador={
@@ -394,4 +415,5 @@ def _crear_director(partido: Partido, db: Session) -> DirectorDelPartido:
             for seleccion in selecciones
         },
         guardar_cambios=guardar_cambios,
+        actualizar_estado_partido=actualizar_estado_partido,
     )
