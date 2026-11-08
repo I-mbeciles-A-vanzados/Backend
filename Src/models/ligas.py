@@ -9,7 +9,6 @@ class EstadoLiga(str, Enum):
     ABIERTA = "ABIERTA"
     LLENA = "LLENA"
     INICIADA = "INICIADA"
-    EN_CURSO = "EN_CURSO"
     FINALIZADA = "FINALIZADA"
 
 class Liga(Base):

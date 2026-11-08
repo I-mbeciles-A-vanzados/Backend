@@ -85,9 +85,9 @@ def test_crear_mensaje_inicio_partido_serializa_clubes_y_jugadores():
             "nombre": "Club 1",
             "avatar": "club.png",
             "titulares": [
-                {"id": 1, "seleccion_partido_id": 1001, "dorsal": 1, "nombre": "Jugador 1"},
-                {"id": 2, "seleccion_partido_id": 1002, "dorsal": 2, "nombre": "Jugador 2"},
-                {"id": 3, "seleccion_partido_id": 1003, "dorsal": 3, "nombre": "Jugador 3"},
+                {"id": 1, "seleccion_partido_id": 1001, "dorsal": 1, "nombre": "Jugador 1", "id_comportamiento": 1},
+                {"id": 2, "seleccion_partido_id": 1002, "dorsal": 2, "nombre": "Jugador 2", "id_comportamiento": 2},
+                {"id": 3, "seleccion_partido_id": 1003, "dorsal": 3, "nombre": "Jugador 3", "id_comportamiento": 3},
             ],
             "suplentes": [
                 {"id": 4, "seleccion_partido_id": 1004, "dorsal": 4, "nombre": "Jugador 4"},
@@ -100,9 +100,9 @@ def test_crear_mensaje_inicio_partido_serializa_clubes_y_jugadores():
             "nombre": "Club 2",
             "avatar": "club2.png",
             "titulares": [
-                {"id": 11, "seleccion_partido_id": 1011, "dorsal": 1, "nombre": "Jugador 11"},
-                {"id": 12, "seleccion_partido_id": 1012, "dorsal": 2, "nombre": "Jugador 12"},
-                {"id": 13, "seleccion_partido_id": 1013, "dorsal": 3, "nombre": "Jugador 13"},
+                {"id": 11, "seleccion_partido_id": 1011, "dorsal": 1, "nombre": "Jugador 11", "id_comportamiento": 11},
+                {"id": 12, "seleccion_partido_id": 1012, "dorsal": 2, "nombre": "Jugador 12", "id_comportamiento": 12},
+                {"id": 13, "seleccion_partido_id": 1013, "dorsal": 3, "nombre": "Jugador 13", "id_comportamiento": 13},
             ],
             "suplentes": [
                 {"id": 14, "seleccion_partido_id": 1014, "dorsal": 4, "nombre": "Jugador 14"},
