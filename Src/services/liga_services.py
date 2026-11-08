@@ -71,6 +71,12 @@ class InicioLigaNoAutorizadoError(Exception):
 class EstadoLigaNoPermiteInicioError(Exception):
     pass
 
+class CancelacionLigaNoAutorizadaError(Exception):
+    pass
+
+class EstadoLigaNoPermiteCancelacionError(Exception):
+    pass
+
 class EquiposInsuficientesError(Exception):
     pass
 
@@ -539,6 +545,59 @@ def abandonar_liga(liga_id: int, club_id: int, usuario_id: int, db: Session):
         raise DatosLigaInvalidosError("No se pudo abandonar la liga") from error
 
 
+def cancelar_liga(
+    liga_id: int,
+    usuario_id: int,
+    db: Session,
+) -> list[int]:
+    liga = db.get(Liga, liga_id)
+    if liga is None:
+        raise LigaNoEncontradaError("La liga no existe")
+
+    club_creador = db.get(Club, liga.creador_club_id)
+    if club_creador is None or club_creador.id_usuario != usuario_id:
+        raise CancelacionLigaNoAutorizadaError(
+            "Solo el creador de la liga puede cancelarla"
+        )
+
+    estados_permitidos = (
+        EstadoLiga.ABIERTA.value,
+        EstadoLiga.LLENA.value,
+    )
+    if liga.estado not in estados_permitidos:
+        raise EstadoLigaNoPermiteCancelacionError(
+            f"No se puede cancelar una liga en estado '{liga.estado}'"
+        )
+
+    clubes_inscriptos = [
+        club_id
+        for (club_id,) in (
+            db.query(ClubesEnLiga.club_id)
+            .filter(ClubesEnLiga.liga_id == liga_id)
+            .order_by(ClubesEnLiga.club_id)
+            .all()
+        )
+    ]
+
+    try:
+        db.query(SeleccionLiga).filter(
+            SeleccionLiga.liga_id == liga_id
+        ).delete(synchronize_session=False)
+        db.query(ClubesEnLiga).filter(
+            ClubesEnLiga.liga_id == liga_id
+        ).delete(synchronize_session=False)
+        db.delete(liga)
+        db.commit()
+
+    except SQLAlchemyError as error:
+        db.rollback()
+        raise DatosLigaInvalidosError(
+            "No se pudo cancelar la liga"
+        ) from error
+
+    return clubes_inscriptos
+
+
 def cambiar_alineacion(
     liga_id: int,
     club_id: int,
@@ -602,6 +661,7 @@ def cambiar_alineacion(
     except SQLAlchemyError as error:
         db.rollback()
         raise DatosLigaInvalidosError("No se pudo actualizar la alineación") from error
+
 def iniciar_liga(
     liga_id: int,
     usuario_id: int,
