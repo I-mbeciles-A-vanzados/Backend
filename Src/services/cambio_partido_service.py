@@ -66,7 +66,7 @@ def solicitar_cambio(
             db, partido_id, datos.suplente
         )
 
-        if partido.estado != "INICIADO":
+        if partido.estado not in {"INICIADO", "JUGANDO"}:
             raise CambioInvalidoError(
                 "El partido no está en juego"
             )
