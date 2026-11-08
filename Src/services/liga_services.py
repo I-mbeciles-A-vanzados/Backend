@@ -974,6 +974,8 @@ async def _ejecutar_partido_liga(
         numero_fecha = partido.numero_fecha
         clasificacion = _obtener_clasificacion(db, liga_id)
 
+    websocket_manager.eliminar_inicio_partido_liga(partido_id)
+
     await _notificar_torneo(
         liga_id,
         {
