@@ -2,6 +2,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Response, BackgroundTasks
 from sqlalchemy.orm import Session
 from fastapi.responses import JSONResponse
+from starlette.websockets import WebSocketDisconnect
 
 
 from Src.models.club import Club
@@ -44,8 +45,11 @@ from ..services.liga_services import (
     LigaNoAbandobaleError,
     EquiposInsuficientesError,
     EstadoLigaNoPermiteInicioError,
+    CancelacionLigaNoAutorizadaError,
+    EstadoLigaNoPermiteCancelacionError,
     InicioLigaNoAutorizadoError,
     iniciar_liga,
+    cancelar_liga,
     generar_fixture_tras_inicio,
     obtener_clasificacion_inicial,
 )
@@ -181,6 +185,46 @@ async def abandonar_liga_endpoint(liga_id: int, club_id: int, usuario_id: int = 
         raise HTTPException(status_code=400, detail=str(error))
 
     return {'message': 'Abandonaste la liga exitosamente'}
+
+
+@router.post("/ligas/{liga_id}/cancelar", status_code=200)
+async def cancelar_liga_endpoint(
+    liga_id: int,
+    usuario_id: int = Depends(obtener_id_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    try:
+        clubes_inscriptos = cancelar_liga(liga_id, usuario_id, db)
+    except LigaNoEncontradaError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except CancelacionLigaNoAutorizadaError as error:
+        raise HTTPException(status_code=403, detail=str(error)) from error
+    except EstadoLigaNoPermiteCancelacionError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except DatosLigaInvalidosError as error:
+        logger.exception("No se pudo cancelar la liga %s", liga_id)
+        raise HTTPException(status_code=500, detail=str(error)) from error
+
+    mensaje = {
+        "event": "liga_cancelada",
+        "liga_id": liga_id,
+    }
+    for club_id in clubes_inscriptos:
+        try:
+            await websocket_manager.broadcast_a_club(club_id, mensaje)
+        except (WebSocketDisconnect, RuntimeError):
+            logger.warning(
+                "No se pudo notificar la cancelación de la liga %s al club %s",
+                liga_id,
+                club_id,
+                exc_info=True,
+            )
+
+    return {
+        "liga_id": liga_id,
+        "estado": "CANCELADA",
+    }
+
 
 @router.put('/liga/{liga_id}/{club_id}/alineacion', status_code=204)
 async def cambiar_alineacion_endpoint(
