@@ -11,12 +11,17 @@ class WebSocketManager:
         self.partido_connections: dict[int, list[WebSocket]] = {}
         self.active_user_connections: dict[int, list[WebSocket]] = {}
         self.inicios_partido: dict[int, dict] = {}
+        self.inicios_partido_liga: dict[int, dict] = {}
         self.finales_partido: OrderedDict[int, dict] = OrderedDict()
         self.max_partidos_finalizados = 100
 
     async def conectar(self, club_id: int, websocket: WebSocket) -> None:
         await websocket.accept()
         self.active_connections.setdefault(club_id, []).append(websocket)
+        for mensaje in list(self.inicios_partido_liga.values()):
+            clubes = (mensaje["club_creador"]["club_id"], mensaje["club_invitado"]["club_id"])
+            if club_id in clubes:
+                await websocket.send_json(deepcopy(mensaje))
 
     def desconectar(self, club_id: int, websocket: WebSocket) -> None:
         conexiones = self.active_connections.get(club_id)
@@ -49,7 +54,13 @@ class WebSocketManager:
             for websocket in list(conexiones):
                 await websocket.send_json(mensaje)
 
+    def eliminar_inicio_partido_liga(self, partido_id: int) -> None:
+        self.inicios_partido_liga.pop(partido_id, None)
+
     async def broadcast_a_club(self, club_id: int, mensaje: dict) -> None:
+        if mensaje.get("event") == "partido_liga_iniciado":
+            # Guardar antes del envío, incluso si no hay conexiones o falla una.
+            self.inicios_partido_liga[mensaje["partido_id"]] = deepcopy(mensaje)
         for websocket in list(self.active_connections.get(club_id, [])):
             await websocket.send_json(mensaje)
 
@@ -116,6 +127,7 @@ class WebSocketManager:
                         equipo["titulares"].append(entra)
                         equipo["suplentes"].append(sale)
         elif evento == "partido_finalizado":
+            self.eliminar_inicio_partido_liga(partido_id)
             self.finales_partido[partido_id] = deepcopy(mensaje)
             self.finales_partido.move_to_end(partido_id)
             if partido_id in self.inicios_partido:
