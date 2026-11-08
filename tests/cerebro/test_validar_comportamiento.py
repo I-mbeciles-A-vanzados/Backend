@@ -266,6 +266,31 @@ def test_rechaza_recursion_en_funciones_auxiliares(validador, funciones):
         validador.validar_modulo(codigo)
 
 
+@pytest.mark.parametrize(
+    "funciones",
+    [
+        (
+            "def abs(valor):\n"
+            "    return abs(valor)\n"
+            "def comportamiento():\n"
+            "    abs(1)\n"
+        ),
+        (
+            "def moverse_hacia(direccion, speed):\n"
+            "    moverse_hacia(direccion, speed)\n"
+            "def comportamiento():\n"
+            '    moverse_hacia("adelante", 50)\n'
+        ),
+    ],
+    ids=["primitiva-builtin", "operacion-permitida"],
+)
+def test_rechaza_auxiliares_con_nombres_de_primitivas(validador, funciones):
+    with pytest.raises(
+        ErrorValidacionComportamiento, match="reservado para una primitiva"
+    ):
+        validador.validar_modulo(funciones)
+
+
 def test_rechaza_funciones_auxiliares_anidadas(validador):
     codigo = (
         "def comportamiento():\n"

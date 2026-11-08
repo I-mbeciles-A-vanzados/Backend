@@ -291,6 +291,11 @@ class ValidadorComportamiento:
         ]
         nombres_vistos = set()
         for funcion in funciones_nivel_modulo:
+            if funcion.name in PRIMITIVAS:
+                errores.append(
+                    f"El nombre de función auxiliar '{funcion.name}' está reservado "
+                    f"para una primitiva (línea {funcion.lineno})."
+                )
             if funcion.name in nombres_vistos:
                 errores.append(
                     f"Definición duplicada de función: '{funcion.name}' (línea {funcion.lineno})"
