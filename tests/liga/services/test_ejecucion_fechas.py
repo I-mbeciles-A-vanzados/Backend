@@ -281,3 +281,5 @@ def test_partidos_de_fecha_usan_los_minutos_configurados(torneo):
 
     assert paso["directores"]
     assert all(director._total_ticks_partido == 1200 for director in paso["directores"])
+    assert all(director._tipo_partido == "LIGA" for director in paso["directores"])
+    assert all(director._liga_id == liga_id for director in paso["directores"])

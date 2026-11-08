@@ -426,6 +426,8 @@ def _crear_director(
 
     director = DirectorDelPartido(
         estado=estado,
+        tipo_partido=partido.tipo,
+        liga_id=getattr(partido, "liga_id", None),
         cerebro=CerebroLocal(),
         motor=MotorDeJuego(estado),
         total_ticks_partido=total_ticks_partido,

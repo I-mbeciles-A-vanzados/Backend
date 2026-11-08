@@ -74,7 +74,9 @@ def crear_mensaje_gol(estado: EstadoPartido, id_club: int) -> dict:
     }
 
 
-def crear_mensaje_partido_finalizado(estado: EstadoPartido) -> dict:
+def crear_mensaje_partido_finalizado(
+    estado: EstadoPartido, *, tipo: str = "AMISTOSO", liga_id: int | None = None,
+) -> dict:
     equipo_1, equipo_2 = estado.equipos
 
     if equipo_1.goles == equipo_2.goles:
@@ -86,6 +88,8 @@ def crear_mensaje_partido_finalizado(estado: EstadoPartido) -> dict:
 
     return {
         "evento": "partido_finalizado",
+        "tipo": tipo,
+        "liga_id": liga_id,
         "resultado": resultado,
         "ganador": ganador.nombre_club if ganador is not None else None,
         "goles_club_izquierda": equipo_1.goles,

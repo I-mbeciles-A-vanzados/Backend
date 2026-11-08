@@ -76,6 +76,8 @@ def crear_director(
     total_ticks_partido=0,
     posiciones_jugadores_saque=None,
     actualizar_estado_partido=None,
+    tipo_partido="AMISTOSO",
+    liga_id=None,
 ):
     if posiciones_jugadores_saque is None:
         posiciones_jugadores_saque = {
@@ -92,6 +94,8 @@ def crear_director(
         posicion_pelota_saque=estado_partido.posicion_pelota,
         posiciones_jugadores_saque=posiciones_jugadores_saque,
         actualizar_estado_partido=actualizar_estado_partido,
+        tipo_partido=tipo_partido,
+        liga_id=liga_id,
     )
 
 
@@ -520,3 +524,16 @@ def test_jugar_aplica_timeout_al_mensaje_de_inicio(
 
     with pytest.raises(TimeoutError):
         asyncio.run(director.jugar())
+
+
+@pytest.mark.parametrize("tipo,liga_id", [("AMISTOSO", None), ("LIGA", 7)])
+def test_evento_final_identifica_tipo_y_liga(estado_partido, monkeypatch, tipo, liga_id):
+    enviar = AsyncMock()
+    monkeypatch.setattr(websocket_manager, "broadcast_a_partido", enviar)
+    director = crear_director(estado_partido, MotorDeEventos(), tipo_partido=tipo, liga_id=liga_id)
+    asyncio.run(director.jugar())
+    finales = [llamada.args[1] for llamada in enviar.await_args_list
+               if llamada.args[1]["evento"] == "partido_finalizado"]
+    assert len(finales) == 1
+    assert finales[0]["tipo"] == tipo
+    assert finales[0]["liga_id"] == liga_id

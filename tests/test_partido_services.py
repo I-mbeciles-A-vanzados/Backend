@@ -130,6 +130,8 @@ def test_director_de_amistoso_recibe_duracion_y_callback_de_cierre():
         ]
         actualizar_estado("FINALIZADO")
 
+    assert crear_director.call_args.kwargs["tipo_partido"] == "AMISTOSO"
+    assert crear_director.call_args.kwargs["liga_id"] is None
     assert crear_director.call_args.kwargs["total_ticks_partido"] == (
         TICKS_PARTIDO_AMISTOSO
     )

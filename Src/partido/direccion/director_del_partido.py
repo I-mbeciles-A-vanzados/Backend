@@ -65,6 +65,8 @@ class DirectorDelPartido:
         guardar_cambios=None,
         actualizar_estado_partido: Callable[[str], None] | None = None,
         ejecucion_continua: bool = False,
+        tipo_partido: str = "AMISTOSO",
+        liga_id: int | None = None,
     ):
         """
         posicion_pelota_saque:
@@ -110,6 +112,8 @@ class DirectorDelPartido:
                 f"{sorted(titulares_sin_comportamiento)}"
             )
 
+        self._tipo_partido = tipo_partido
+        self._liga_id = liga_id
         self._estado = estado
         self._cerebro = cerebro
         self._motor = motor
@@ -413,7 +417,9 @@ class DirectorDelPartido:
 
         # 4. Notificar la finalización del partido.
         mensaje_finalizacion = (
-            crear_mensaje_partido_finalizado(self._estado)
+            crear_mensaje_partido_finalizado(
+                self._estado, tipo=self._tipo_partido, liga_id=self._liga_id,
+            )
         )
 
         await websocket_manager.broadcast_a_partido(
