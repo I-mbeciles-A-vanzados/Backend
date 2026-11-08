@@ -157,8 +157,26 @@ def entorno(monkeypatch):
         with sesiones() as db:
             guardar_cambios_aplicados(db, 100, cambios)
 
+    estado = SimpleNamespace(
+        partido_id=100,
+        equipos=equipos,
+        posicion_pelota=(50, 25),
+    )
+
+    def reposicionar(posicion_pelota, posiciones_jugadores):
+        estado.posicion_pelota = posicion_pelota
+        jugadores_por_id = {
+            jugador.id_jugador: jugador
+            for equipo in equipos
+            for jugador in equipo.jugadores
+        }
+        for id_jugador, posicion in posiciones_jugadores.items():
+            jugadores_por_id[id_jugador].mover_a(posicion)
+
+    estado.reposicionar = reposicionar
+
     director = DirectorDelPartido(
-        estado=SimpleNamespace(partido_id=100, equipos=equipos),
+        estado=estado,
         cerebro=Mock(), motor=Mock(), total_ticks_partido=4,
         posicion_pelota_saque=(50, 25),
         posiciones_jugadores_saque={1: (10, 25), 2: (0, 0), 3: (0, 0)},
