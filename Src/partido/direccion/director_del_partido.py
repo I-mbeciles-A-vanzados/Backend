@@ -112,7 +112,6 @@ class DirectorDelPartido:
         self._estado = estado
         self._cerebro = cerebro
         self._motor = motor
-        self._ejecucion_continua = ejecucion_continua
         self._total_ticks_partido = total_ticks_partido
         self._saque_pelota = posicion_pelota_saque
         self._saque_jugadores = dict(posiciones_jugadores_saque)
@@ -123,6 +122,7 @@ class DirectorDelPartido:
         })
         self._guardar_cambios = guardar_cambios
         self._actualizar_estado_partido = actualizar_estado_partido
+        self._ejecucion_continua = ejecucion_continua
         self._ultimo_entretiempo = 0
         self._finalizado = False
         self._error_partido = None
@@ -159,91 +159,6 @@ class DirectorDelPartido:
                     "FINALIZADO" if self._finalizado else "ERROR"
                 )
                 self._actualizar_estado_partido(estado_final)
-
-    async def _jugar(self) -> None:
-        """
-        Ejecuta el partido en cuatro tiempos con entretiempos,
-        o en un único tiempo si se configura ejecución continua.
-
-        La suma de los ticks ejecutados coincide con la duración
-        total configurada. Durante los entretiempos no se ejecutan
-        ticks de juego.
-        """
-        if self._iniciado:
-            raise ValueError("el partido ya empezó")
-
-        self._iniciado = True
-        registrar_partido_activo(self._estado.partido_id, self)
-
-        # 1. Notificar el inicio del partido.
-        mensaje_inicio = crear_mensaje_inicio_partido(
-            self._estado
-        )
-
-        await asyncio.wait_for(
-            websocket_manager.broadcast_a_partido(
-                self._estado.partido_id,
-                mensaje_inicio,
-            ),
-            timeout=TIMEOUT_INICIO_PARTIDO_SEGUNDOS,
-        )
-
-        # 2. Repartir los ticks entre los tiempos configurados.
-        # Los ticks sobrantes se distribuyen entre los primeros
-        # tiempos para no perder ni duplicar ninguno.
-        cantidad_tiempos = 1 if self._ejecucion_continua else CANTIDAD_TIEMPOS
-        ticks_base = (
-            self._total_ticks_partido // cantidad_tiempos
-        )
-        ticks_sobrantes = (
-            self._total_ticks_partido % cantidad_tiempos
-        )
-
-        ticks_por_tiempo = [
-            ticks_base + (
-                1 if indice < ticks_sobrantes else 0
-            )
-            for indice in range(cantidad_tiempos)
-        ]
-
-        # 3. Ejecutar los tiempos y sus entretiempos.
-        for indice_tiempo, cantidad_ticks in enumerate(
-            ticks_por_tiempo
-        ):
-            for indice_tick in range(cantidad_ticks):
-                await self.ejecutar_tick()
-
-                # No esperar después del último tick de cada tiempo.
-                if indice_tick < cantidad_ticks - 1:
-                    await asyncio.sleep(
-                        DURACION_TICK_SEGUNDOS
-                    )
-
-            # Después de los tiempos 1, 2 y 3 hay un entretiempo.
-            if indice_tiempo < cantidad_tiempos - 1:
-                try:
-                    await self.entretiempo(
-                        numero_entretiempo=indice_tiempo + 1
-                    )
-                except Exception as error:
-                    self._error_partido = str(error)
-                    logger.exception(
-                        "No se pudo completar el entretiempo del partido %s",
-                        self._estado.partido_id,
-                    )
-                    return
-
-        self._finalizado = True
-
-        # 4. Notificar la finalización del partido.
-        mensaje_finalizacion = (
-            crear_mensaje_partido_finalizado(self._estado)
-        )
-
-        await websocket_manager.broadcast_a_partido(
-            self._estado.partido_id,
-            mensaje_finalizacion,
-        )
 
     def solicitar_cambio_jugadores(
         self,
@@ -428,49 +343,56 @@ class DirectorDelPartido:
             timeout=TIMEOUT_INICIO_PARTIDO_SEGUNDOS,
         )
 
-        # 2. Repartir los ticks entre los cuatro tiempos.
-        # Los ticks sobrantes se distribuyen entre los primeros
-        # tiempos para no perder ni duplicar ninguno.
-        ticks_base = (
-            self._total_ticks_partido // CANTIDAD_TIEMPOS
-        )
-        ticks_sobrantes = (
-            self._total_ticks_partido % CANTIDAD_TIEMPOS
-        )
-
-        ticks_por_tiempo = [
-            ticks_base + (
-                1 if indice < ticks_sobrantes else 0
-            )
-            for indice in range(CANTIDAD_TIEMPOS)
-        ]
-
-        # 3. Ejecutar los cuatro tiempos y sus entretiempos.
-        for indice_tiempo, cantidad_ticks in enumerate(
-            ticks_por_tiempo
-        ):
-            for indice_tick in range(cantidad_ticks):
+        # 2. Ejecutar los ticks.
+        if self._ejecucion_continua:
+            for indice_tick in range(self._total_ticks_partido):
                 await self.ejecutar_tick()
+                if indice_tick < self._total_ticks_partido - 1:
+                    await asyncio.sleep(DURACION_TICK_SEGUNDOS)
+        else:
+            # Repartir los ticks entre los cuatro tiempos.
+            # Los ticks sobrantes se distribuyen entre los primeros
+            # tiempos para no perder ni duplicar ninguno.
+            ticks_base = (
+                self._total_ticks_partido // CANTIDAD_TIEMPOS
+            )
+            ticks_sobrantes = (
+                self._total_ticks_partido % CANTIDAD_TIEMPOS
+            )
 
-                # No esperar después del último tick de cada tiempo.
-                if indice_tick < cantidad_ticks - 1:
-                    await asyncio.sleep(
-                        DURACION_TICK_SEGUNDOS
-                    )
+            ticks_por_tiempo = [
+                ticks_base + (
+                    1 if indice < ticks_sobrantes else 0
+                )
+                for indice in range(CANTIDAD_TIEMPOS)
+            ]
 
-            # Después de los tiempos 1, 2 y 3 hay un entretiempo.
-            if indice_tiempo < CANTIDAD_TIEMPOS - 1:
-                try:
-                    await self.entretiempo(
-                        numero_entretiempo=indice_tiempo + 1
-                    )
-                except Exception as error:
-                    self._error_partido = str(error)
-                    logger.exception(
-                        "No se pudo completar el entretiempo del partido %s",
-                        self._estado.partido_id,
-                    )
-                    return
+            # 3. Ejecutar los cuatro tiempos y sus entretiempos.
+            for indice_tiempo, cantidad_ticks in enumerate(
+                ticks_por_tiempo
+            ):
+                for indice_tick in range(cantidad_ticks):
+                    await self.ejecutar_tick()
+
+                    # No esperar después del último tick de cada tiempo.
+                    if indice_tick < cantidad_ticks - 1:
+                        await asyncio.sleep(
+                            DURACION_TICK_SEGUNDOS
+                        )
+
+                # Después de los tiempos 1, 2 y 3 hay un entretiempo.
+                if indice_tiempo < CANTIDAD_TIEMPOS - 1:
+                    try:
+                        await self.entretiempo(
+                            numero_entretiempo=indice_tiempo + 1
+                        )
+                    except Exception as error:
+                        self._error_partido = str(error)
+                        logger.exception(
+                            "No se pudo completar el entretiempo del partido %s",
+                            self._estado.partido_id,
+                        )
+                        return
 
         self._finalizado = True
 
@@ -546,18 +468,14 @@ class DirectorDelPartido:
         *,
         jugadores_a_recrear=(),
     ) -> None:
-        reposicionar = getattr(self._estado, "reposicionar", None)
-        if callable(reposicionar):
-            reposicionar(
-                self._saque_pelota,
-                self._saque_jugadores,
-            )
-        sincronizar_estado = getattr(self._motor, "sincronizar_estado", None)
-        if callable(sincronizar_estado):
-            sincronizar_estado(
-                self._estado,
-                jugadores_a_recrear=jugadores_a_recrear,
-            )
+        self._estado.reposicionar(
+            self._saque_pelota,
+            self._saque_jugadores,
+        )
+        self._motor.sincronizar_estado(
+            self._estado,
+            jugadores_a_recrear=jugadores_a_recrear,
+        )
 
     @staticmethod
     def _ids_titulares_de(estado) -> list:
