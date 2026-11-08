@@ -257,3 +257,27 @@ def test_inicio_fecha_no_se_envia_globalmente(monkeypatch):
     asyncio.run(liga_services._notificar_torneo(1, {"event": "inicio_fecha"}))
 
     globales.assert_not_awaited()
+
+
+@pytest.mark.parametrize("minutos,ticks", [(1, 600), (5, 3000), (10, 6000)])
+def test_duracion_liga_convierte_minutos_a_ticks(minutos, ticks):
+    assert liga_services._duracion_liga_en_ticks(minutos) == ticks
+
+
+@pytest.mark.parametrize("minutos", [0, -1, 11])
+def test_duracion_liga_rechaza_fuera_de_rango(minutos):
+    with pytest.raises(liga_services.DatosLigaInvalidosError):
+        liga_services._duracion_liga_en_ticks(minutos)
+
+
+def test_partidos_de_fecha_usan_los_minutos_configurados(torneo):
+    sesiones, _ = torneo
+    liga_id = crear_liga(sesiones)
+    with sesiones() as db:
+        db.get(Liga, liga_id).duracion_partido = 2
+        db.commit()
+
+    paso = liga_services._preparar_siguiente_fecha(liga_id)
+
+    assert paso["directores"]
+    assert all(director._total_ticks_partido == 1200 for director in paso["directores"])

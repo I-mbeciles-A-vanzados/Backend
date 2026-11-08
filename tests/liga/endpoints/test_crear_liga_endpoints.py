@@ -103,7 +103,7 @@ def preparar_club_con_seleccion(usuario_id=1):
 def datos_liga(club_id, ids_jugadores, comportamiento_id):
     return {
         "nombre_liga": "Liga Apertura",
-        "duracion_partido": 90,
+        "duracion_partido": 5,
         "min_equipos": 3,
         "max_equipos": 8,
         "privada": False,
@@ -306,7 +306,7 @@ def test_crear_liga_sin_seleccion_devuelve_422(cliente):
         "/Ligas",
         json={
             "nombre_liga": "Liga Apertura",
-            "duracion_partido": 90,
+            "duracion_partido": 5,
             "min_equipos": 3,
             "max_equipos": 8,
             "club_id": club_id,
@@ -646,7 +646,7 @@ def test_get_ligas_devuelve_ligas_existentes(cliente):
     ligas = respuesta.json()
     assert len(ligas) == 1
     assert ligas[0]["nombre_liga"] == "Liga Apertura"
-    assert ligas[0]["duracion_partido"] == 90
+    assert ligas[0]["duracion_partido"] == 5
     assert ligas[0]["min_equipos"] == 3
     assert ligas[0]["max_equipos"] == 8
     assert ligas[0]["es_privada"] is False

@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class JugadorSeleccionRequest(BaseModel):
@@ -13,7 +13,7 @@ class SeleccionClubRequest(BaseModel):
 
 class CrearLigaRequest(BaseModel):
     nombre_liga: str
-    duracion_partido: int
+    duracion_partido: int = Field(description="Minutos de juego por partido, entre 1 y 10; excluye entretiempos")
     min_equipos: int
     max_equipos: int
     privada: bool = False
@@ -29,7 +29,7 @@ class UnirseLigaRequest(BaseModel):
 class LigaResponse(BaseModel):
     liga_id: int
     nombre_liga: str
-    duracion_partido: int
+    duracion_partido: int = Field(description="Minutos de juego por partido, entre 1 y 10; excluye entretiempos")
     min_equipos: int
     max_equipos: int
     es_privada: bool
