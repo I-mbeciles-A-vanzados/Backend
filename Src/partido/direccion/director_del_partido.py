@@ -459,14 +459,18 @@ class DirectorDelPartido:
         *,
         jugadores_a_recrear=(),
     ) -> None:
-        self._estado.reposicionar(
-            self._saque_pelota,
-            self._saque_jugadores,
-        )
-        self._motor.sincronizar_estado(
-            self._estado,
-            jugadores_a_recrear=jugadores_a_recrear,
-        )
+        reposicionar = getattr(self._estado, "reposicionar", None)
+        if callable(reposicionar):
+            reposicionar(
+                self._saque_pelota,
+                self._saque_jugadores,
+            )
+        sincronizar_estado = getattr(self._motor, "sincronizar_estado", None)
+        if callable(sincronizar_estado):
+            sincronizar_estado(
+                self._estado,
+                jugadores_a_recrear=jugadores_a_recrear,
+            )
 
     @staticmethod
     def _ids_titulares_de(estado) -> list:
