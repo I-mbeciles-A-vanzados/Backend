@@ -131,6 +131,7 @@ async def obtener_ligas_disponibles(usuario_id: int = Depends(obtener_id_usuario
             "contrasena": liga.contrasena,
             "creador_id": liga.creador_club_id,
             "estado": liga.estado,
+            "campeon_club_id": liga.campeon_club_id,
         }
         for liga in ligas
     ]

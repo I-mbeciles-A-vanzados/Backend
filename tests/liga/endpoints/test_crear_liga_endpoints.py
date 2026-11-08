@@ -653,6 +653,29 @@ def test_get_ligas_devuelve_ligas_existentes(cliente):
     assert ligas[0]["contrasena"] is None
     assert ligas[0]["creador_id"] == club_id
     assert ligas[0]["estado"] == "ABIERTA"
+    assert ligas[0]["campeon_club_id"] is None
+
+
+@pytest.mark.parametrize("con_campeon", [False, True])
+def test_get_ligas_devuelve_campeon_guardado_en_bd(cliente, con_campeon):
+    club_id, ids_jugadores, comportamiento_id = preparar_club_con_seleccion()
+    respuesta = cliente.post(
+        "/Ligas",
+        json=datos_liga(club_id, ids_jugadores, comportamiento_id),
+        headers=headers_con_token(1),
+    )
+    assert respuesta.status_code == 201
+    with SessionLocal() as db:
+        liga = db.query(Liga).one()
+        liga.estado = "FINALIZADA" if con_campeon else "INICIADA"
+        liga.campeon_club_id = club_id if con_campeon else None
+        db.commit()
+
+    respuesta = cliente.get("/ligas", headers=headers_con_token())
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()[0]["campeon_club_id"] == (club_id if con_campeon else None)
+    assert respuesta.json()[0]["estado"] == ("FINALIZADA" if con_campeon else "INICIADA")
 
 
 # ---------------------------------------------------------------------------

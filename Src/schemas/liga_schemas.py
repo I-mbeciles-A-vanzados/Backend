@@ -36,6 +36,7 @@ class LigaResponse(BaseModel):
     contrasena: str | None = None
     creador_id: int
     estado: str
+    campeon_club_id: int | None = None
 
 class ClubEnLigaResponse(BaseModel):
     id: int
