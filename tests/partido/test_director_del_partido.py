@@ -38,8 +38,14 @@ class MotorDeEventos:
         self.llamadas.append((estado, intenciones))
         return self.eventos
 
-    def sincronizar_estado(self, estado):
+    def sincronizar_estado(
+        self,
+        estado,
+        *,
+        jugadores_a_recrear=(),
+    ):
         self.estado_sincronizado = estado
+        self.jugadores_a_recrear = tuple(jugadores_a_recrear)
         
 def nombres_eventos(enviar):
     return [

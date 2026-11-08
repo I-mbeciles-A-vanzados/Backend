@@ -2,6 +2,8 @@ import pytest
 import pymunk
 from Src.partido.engine.motor_de_juego import (
     Gol,
+    MASA_JUGADOR,
+    MASA_POR_PUNTO_STRENGTH,
     MotorDeJuego,
     RADIO_JUGADOR,
     RADIO_PARED,
@@ -15,15 +17,21 @@ from Src.partido.modelos.cancha import LARGO_ARCOS
 # ==========================================
 
 class MockPacss:
-    def __init__(self, speed=10.0, power=20.0):
+    def __init__(self, speed=10.0, power=20.0, strength=60.0):
         self.speed = speed
         self.power = power
+        self.strength = strength
 
 class MockJugador:
-    def __init__(self, id_jugador, posicion_tick=(10.0, 10.0)):
+    def __init__(
+        self,
+        id_jugador,
+        posicion_tick=(10.0, 10.0),
+        strength=60.0,
+    ):
         self.id_jugador = id_jugador
         self.posicion_tick = posicion_tick
-        self.pacss = MockPacss()
+        self.pacss = MockPacss(strength=strength)
         self.es_titular = True
         self._puede_patear = True
 
@@ -74,6 +82,88 @@ def test_inicializacion_motor():
     assert 1 in motor.cuerpos_jugadores
     # El espacio debe contener las 4 paredes + pelota + 1 jugador = 6 formas mínimamente
     assert len(motor.espacio.shapes) >= 6
+
+
+def test_masa_del_jugador_aumenta_segun_su_strength():
+    jugador_fuerte = MockJugador(1, strength=100)
+    jugador_debil = MockJugador(2, strength=20)
+    equipo = MockEquipo(
+        1,
+        (100, 25),
+        [jugador_fuerte, jugador_debil],
+    )
+    motor = MotorDeJuego(MockEstadoPartido([equipo]))
+
+    assert motor.cuerpos_jugadores[1].mass == pytest.approx(
+        MASA_JUGADOR + 100 * MASA_POR_PUNTO_STRENGTH
+    )
+    assert motor.cuerpos_jugadores[2].mass == pytest.approx(
+        MASA_JUGADOR + 20 * MASA_POR_PUNTO_STRENGTH
+    )
+    assert (
+        motor.cuerpos_jugadores[1].mass
+        > motor.cuerpos_jugadores[2].mass
+    )
+
+
+def test_sincronizar_estado_activa_colisiones_y_posicion_del_suplente(
+    estado_partido,
+):
+    motor = MotorDeJuego(estado_partido)
+    titular = estado_partido.jugador(1)
+    suplente = estado_partido.jugador(4)
+    posicion_entrada = tuple(titular.posicion_tick)
+
+    titular.reemplazar_por(suplente)
+    motor.sincronizar_estado(estado_partido)
+
+    forma_titular = next(iter(motor.cuerpos_jugadores[1].shapes))
+    forma_suplente = next(iter(motor.cuerpos_jugadores[4].shapes))
+    assert tuple(motor.cuerpos_jugadores[4].position) == posicion_entrada
+    assert forma_titular.filter.mask == 0
+    assert forma_suplente.filter.mask != 0
+
+
+def test_sincronizar_estado_recrea_cuerpo_de_suplente_con_sus_datos(
+    estado_partido,
+):
+    motor = MotorDeJuego(estado_partido)
+    suplente = estado_partido.jugador(4)
+    cuerpo_anterior = motor.cuerpos_jugadores[4]
+    titular = estado_partido.jugador(1)
+    titular.reemplazar_por(suplente)
+    suplente.mover_a((10, 15))
+
+    motor.sincronizar_estado(
+        estado_partido,
+        jugadores_a_recrear=(suplente.id_jugador,),
+    )
+
+    cuerpo_nuevo = motor.cuerpos_jugadores[4]
+    forma_nueva = next(iter(cuerpo_nuevo.shapes))
+    assert cuerpo_nuevo is not cuerpo_anterior
+    assert cuerpo_anterior not in motor.espacio.bodies
+    assert cuerpo_nuevo in motor.espacio.bodies
+    assert cuerpo_nuevo.mass == pytest.approx(
+        MASA_JUGADOR
+        + suplente.pacss.strength * MASA_POR_PUNTO_STRENGTH
+    )
+    assert tuple(cuerpo_nuevo.position) == (10, 15)
+    assert forma_nueva.filter.mask != 0
+
+
+def test_sincronizar_estado_reinicia_la_pelota_desde_el_estado(
+    estado_partido,
+):
+    motor = MotorDeJuego(estado_partido)
+    estado_partido.mover_pelota((60, 30))
+    motor.cuerpo_pelota.position = (70, 40)
+    motor.cuerpo_pelota.velocity = (5, 3)
+
+    motor.sincronizar_estado(estado_partido)
+
+    assert tuple(motor.cuerpo_pelota.position) == (60, 30)
+    assert tuple(motor.cuerpo_pelota.velocity) == (0, 0)
 
 
 def test_resolver_movimiento_jugador():
@@ -205,6 +295,7 @@ def test_jugadores_no_rebotan_al_chocar_y_no_se_superponen(estado_partido):
     motor = MotorDeJuego(estado_partido)
     jugador_izq = motor.cuerpos_jugadores[1]
     jugador_der = motor.cuerpos_jugadores[2]
+    jugador_der.mass = jugador_izq.mass
     jugador_izq.position = (40, 25)
     jugador_der.position = (42.2, 25)
     jugador_izq.velocity = (80, 0)
