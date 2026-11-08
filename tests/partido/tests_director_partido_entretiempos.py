@@ -68,6 +68,7 @@ class EstadoFalso:
         ]
         self.ticks_avanzados = 0
         self.goles = []
+        self.posicion_pelota = (50, 25)
 
     def avanzar_tick(self):
         self.ticks_avanzados += 1
@@ -76,15 +77,26 @@ class EstadoFalso:
         self.goles.append(id_club)
 
     def reposicionar(self, posicion_pelota, posiciones_jugadores):
-        pass
+        self.posicion_pelota = posicion_pelota
+        for id_jugador, posicion in posiciones_jugadores.items():
+            self.jugador(id_jugador).mover_a(posicion)
+
+    def jugador(self, id_jugador):
+        return next(
+            jugador
+            for equipo in self.equipos
+            for jugador in equipo.jugadores
+            if jugador.id_jugador == id_jugador
+        )
 
 
 def crear_director(total_ticks: int = 8) -> DirectorDelPartido:
     estado = EstadoFalso()
     posiciones_saque = {
-        jugador.id_jugador: (0, 0)
-        for equipo in estado.equipos
-        for jugador in equipo.titulares
+        101: (10, 15),
+        102: (20, 25),
+        201: (90, 15),
+        202: (80, 25),
     }
 
     return DirectorDelPartido(
@@ -189,6 +201,58 @@ def test_aplicar_cambios_intercambia_titularidad_y_transfiere_comportamiento():
     assert titular_que_sale.comportamiento_cargado is None
     assert suplente_que_entra.id_comportamiento == 1001
     assert suplente_que_entra.comportamiento_cargado is not None
+    assert tuple(suplente_que_entra.posicion_tick) == (10, 15)
+    assert tuple(buscar_jugador(director, 10, 102).posicion_tick) == (
+        20,
+        25,
+    )
+    assert all(
+        tuple(jugador.posicion_tick) in {(10, 15), (20, 25)}
+        for jugador in director._estado.equipos[0].titulares
+    )
+    director._motor.sincronizar_estado.assert_called_once_with(
+        director._estado,
+        jugadores_a_recrear=(suplente_que_entra.id_jugador,),
+    )
+
+
+def test_entretiempo_reubica_al_equipo_y_la_pelota_sin_cambios(
+    monkeypatch,
+):
+    director = crear_director()
+    director._estado.posicion_pelota = (40, 35)
+    director._estado.jugador(101).mover_a((40, 30))
+    director._estado.jugador(102).mover_a((50, 30))
+    director._estado.jugador(201).mover_a((60, 30))
+    director._estado.jugador(202).mover_a((70, 30))
+    broadcast = AsyncMock()
+
+    def alterar_posiciones_durante_pausa(*_):
+        director._estado.posicion_pelota = (40, 35)
+        director._estado.jugador(101).mover_a((40, 30))
+        director._estado.jugador(102).mover_a((50, 30))
+        director._estado.jugador(201).mover_a((60, 30))
+        director._estado.jugador(202).mover_a((70, 30))
+
+    sleep = AsyncMock(side_effect=alterar_posiciones_durante_pausa)
+    monkeypatch.setattr(
+        modulo.websocket_manager,
+        "broadcast_a_partido",
+        broadcast,
+    )
+    monkeypatch.setattr(modulo.asyncio, "sleep", sleep)
+
+    asyncio.run(director.entretiempo(1))
+
+    assert tuple(director._estado.posicion_pelota) == (0, 0)
+    assert tuple(director._estado.jugador(101).posicion_tick) == (10, 15)
+    assert tuple(director._estado.jugador(102).posicion_tick) == (20, 25)
+    assert tuple(director._estado.jugador(201).posicion_tick) == (90, 15)
+    assert tuple(director._estado.jugador(202).posicion_tick) == (80, 25)
+    assert director._motor.sincronizar_estado.call_args_list == [
+        call(director._estado, jugadores_a_recrear=()),
+        call(director._estado, jugadores_a_recrear=()),
+    ]
 
 
 def test_aplicar_cambios_limpia_solicitudes_sin_eliminar_claves():
@@ -227,7 +291,11 @@ def test_entretiempo_notifica_aplica_cambios_y_espera_sin_avanzar_ticks(
     director.solicitar_cambio_jugadores(10, 101, 103)
 
     broadcast = AsyncMock()
-    sleep = AsyncMock()
+    def alterar_posiciones_durante_pausa(*_):
+        director._estado.posicion_pelota = (40, 35)
+        director._estado.jugador(101).mover_a((40, 30))
+
+    sleep = AsyncMock(side_effect=alterar_posiciones_durante_pausa)
     monkeypatch.setattr(
         modulo.websocket_manager,
         "broadcast_a_partido",
@@ -250,7 +318,14 @@ def test_entretiempo_notifica_aplica_cambios_y_espera_sin_avanzar_ticks(
     assert director._estado.ticks_avanzados == 0
     assert buscar_jugador(director, 10, 101).es_titular is False
     assert buscar_jugador(director, 10, 103).es_titular is True
+    assert tuple(director._estado.posicion_pelota) == (0, 0)
+    assert tuple(buscar_jugador(director, 10, 101).posicion_tick) == (0, 0)
+    assert tuple(buscar_jugador(director, 10, 103).posicion_tick) == (10, 15)
     assert director._cambios_pendientes[10] is None
+    assert director._motor.sincronizar_estado.call_args_list == [
+        call(director._estado, jugadores_a_recrear=(103,)),
+        call(director._estado, jugadores_a_recrear=()),
+    ]
 
 
 def test_jugar_distribuye_todos_los_ticks_y_ejecuta_tres_entretiempos(

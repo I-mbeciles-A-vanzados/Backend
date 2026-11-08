@@ -158,7 +158,7 @@ def entorno(monkeypatch):
             guardar_cambios_aplicados(db, 100, cambios)
 
     director = DirectorDelPartido(
-        estado=SimpleNamespace(partido_id=100, equipos=equipos),
+        estado=SimpleNamespace(partido_id=100, equipos=equipos, reposicionar=Mock()),
         cerebro=Mock(), motor=Mock(), total_ticks_partido=4,
         posicion_pelota_saque=(50, 25),
         posiciones_jugadores_saque={1: (10, 25), 2: (0, 0), 3: (0, 0)},

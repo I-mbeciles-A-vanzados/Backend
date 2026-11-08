@@ -38,6 +38,7 @@ class LigaResponse(BaseModel):
     estado: str
     campeon_club_id: int | None = None
 
+
 class ClubEnLigaResponse(BaseModel):
     id: int
     nombre: str
@@ -65,7 +66,7 @@ class FechaFixtureResponse(BaseModel):
 class FixtureResponse(BaseModel):
     liga_id: int
     fechas: list[FechaFixtureResponse]
- 
+
 class GenerarFixtureResponse(BaseModel):
     liga_id: int
     total_partidos: int

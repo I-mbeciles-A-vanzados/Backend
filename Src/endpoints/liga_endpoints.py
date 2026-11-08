@@ -15,7 +15,8 @@ from ..schemas.liga_schemas import (
     CrearLigaRequest,
     UnirseLigaRequest,
     FixtureResponse,
-    GenerarFixtureResponse
+    GenerarFixtureResponse,
+    SeleccionClubRequest,
 )
 from ..services.liga_services import (
     DatosLigaInvalidosError,
@@ -34,6 +35,7 @@ from ..services.liga_services import (
     unirse_liga,
     obtener_todas_las_ligas,
     abandonar_liga,
+    cambiar_alineacion,
     obtener_clubes_de_liga,
     LigaNoEncontradaError,
     ClubNoEncontradoError,
@@ -181,6 +183,28 @@ async def abandonar_liga_endpoint(liga_id: int, club_id: int, usuario_id: int = 
 
     return {'message': 'Abandonaste la liga exitosamente'}
 
+@router.put('/liga/{liga_id}/{club_id}/alineacion', status_code=204)
+async def cambiar_alineacion_endpoint(
+    liga_id: int,
+    club_id: int,
+    datos: SeleccionClubRequest,
+    usuario_id: int = Depends(obtener_id_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    try:
+        cambiar_alineacion(liga_id, club_id, datos, usuario_id, db)
+    except (LigaNoEncontradaError, ClubNoEncontradoError) as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    except ClubNoPerteneceALigaError as error:
+        raise HTTPException(status_code=409, detail=str(error))
+    except AccesoLigaDenegadoError as error:
+        raise HTTPException(status_code=403, detail=str(error))
+    except SeleccionInvalidaError as error:
+        raise HTTPException(status_code=422, detail=str(error))
+
+    return Response(status_code=204)
+
+
 @router.put("/ligas/{liga_id}/iniciar", status_code=200)
 async def iniciar_liga_endpoint(
     liga_id: int,
@@ -263,7 +287,6 @@ async def notificar_inicio_liga(liga_id: int) -> None:
             "No se pudo actualizar el listado para la liga %s",
             liga_id,
         )
-
 
 @router.get("/ligas/{liga_id}/clubes", response_model=ClubesLigaResponse, status_code=200)
 def obtener_clubes_de_liga_endpoint(
