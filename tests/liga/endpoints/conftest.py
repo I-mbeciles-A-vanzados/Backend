@@ -19,9 +19,14 @@ from Src.config.security import crear_token_de_acceso
 from Src.models.club import Club
 from Src.models.comportamiento import Comportamiento
 from Src.models.jugador import Jugador
-from Src.models.ligas import ClubesEnLiga, Liga, SeleccionLiga
+from Src.models.ligas import (
+    ClubesEnLiga,
+    EstadisticasClub,
+    Liga,
+    SeleccionLiga,
+)
 from Src.models.usuario import Usuario
-from Src.models.partido import Partido
+from Src.models.partido import Partido, SeleccionPartido
 
 @pytest.fixture(autouse=True)
 def limpiar_datos():
@@ -33,6 +38,9 @@ def limpiar_datos():
     """
     db = SessionLocal()
     try:
+        db.query(SeleccionPartido).delete()
+        db.query(Partido).delete()
+        db.query(EstadisticasClub).delete()
         db.query(SeleccionLiga).delete()
         db.query(ClubesEnLiga).delete()
         db.query(Liga).delete()
@@ -49,7 +57,9 @@ def limpiar_datos():
     # Teardown posterior al test
     db = SessionLocal()
     try:
+        db.query(SeleccionPartido).delete()
         db.query(Partido).delete()
+        db.query(EstadisticasClub).delete()
         db.query(SeleccionLiga).delete()
         db.query(ClubesEnLiga).delete()
         db.query(Liga).delete()
@@ -159,5 +169,4 @@ def datos_liga(club_id, ids_jugadores, comportamiento_id):
             ],
         },
     }
-
 
