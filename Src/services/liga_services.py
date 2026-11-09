@@ -333,6 +333,12 @@ def obtener_todas_las_ligas(db: Session) -> list[Liga]:
     ligas = db.query(Liga).all()
     return ligas
 
+
+def obtener_ids_ligas_inscritas(club_id: int, db: Session) -> set[int]:
+    consulta = select(ClubesEnLiga.liga_id).where(ClubesEnLiga.club_id == club_id)
+    return set(db.scalars(consulta))
+
+
 def _generar_enfrentamientos(ids_clubes: list[int]) -> list[list[tuple[int, int]]]:
     clubes = ids_clubes.copy()
 

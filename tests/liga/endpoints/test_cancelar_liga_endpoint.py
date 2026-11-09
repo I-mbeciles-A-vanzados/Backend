@@ -134,7 +134,7 @@ def _preparar_liga(cliente: TestClient, estado: str = "ABIERTA"):
         headers=_headers_con_token(1),
         json={
             "nombre_liga": "Liga para cancelar",
-            "duracion_partido": 90,
+            "duracion_partido": 5,
             "min_equipos": 3,
             "max_equipos": 8,
             "privada": False,
