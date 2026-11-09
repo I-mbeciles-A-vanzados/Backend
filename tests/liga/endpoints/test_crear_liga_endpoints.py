@@ -1,14 +1,15 @@
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 from unittest.mock import AsyncMock, patch
 
 from Src.app import app
-from Src.config.bd import SessionLocal
+from Src.config.bd import SessionLocal, engine
 from Src.config.security import crear_token_de_acceso
 from Src.models.club import Club
 from Src.models.comportamiento import Comportamiento
 from Src.models.jugador import Jugador
-from Src.models.ligas import ClubesEnLiga, Liga, SeleccionLiga
+from Src.models.ligas import ClubesEnLiga, EstadoLiga, Liga, SeleccionLiga
 from Src.models.usuario import Usuario
 
 
@@ -627,10 +628,44 @@ def test_unirse_liga_devuelve_422_si_la_seleccion_es_invalida(cliente):
 # ---------------------------------------------------------------------------
 
 def test_get_ligas_devuelve_lista_vacia_si_no_hay_ligas(cliente):
-    respuesta = cliente.get("/ligas", headers=headers_con_token())
+    club_id, _, _ = preparar_club_con_seleccion()
+    respuesta = cliente.get(
+        f"/club/{club_id}/ligas", headers=headers_con_token()
+    )
 
     assert respuesta.status_code == 200
     assert respuesta.json() == []
+
+
+def test_get_ligas_requiere_club_id_entero_en_la_ruta(cliente):
+    respuesta = cliente.get("/club/invalido/ligas", headers=headers_con_token())
+
+    assert respuesta.status_code == 422
+    assert respuesta.json()["detail"][0]["loc"] == ["path", "club_id"]
+
+
+def test_get_ligas_por_club_reemplaza_la_ruta_anterior(cliente):
+    respuesta = cliente.get(
+        "/ligas", params={"club_id": 1}, headers=headers_con_token()
+    )
+
+    assert respuesta.status_code == 404
+
+
+@pytest.mark.parametrize("club_existe", [False, True])
+def test_get_ligas_rechaza_club_inexistente_o_ajeno(cliente, club_existe):
+    club_ajeno, _, _ = preparar_club_con_seleccion(2)
+    preparar_club_con_seleccion(1)
+    club_id = club_ajeno if club_existe else -1
+
+    respuesta = cliente.get(
+        f"/club/{club_id}/ligas", headers=headers_con_token()
+    )
+
+    assert respuesta.status_code == 403
+    assert respuesta.json() == {
+        "detail": "El club no existe o no pertenece al usuario autenticado"
+    }
 
 
 def test_get_ligas_devuelve_ligas_existentes(cliente):
@@ -641,7 +676,9 @@ def test_get_ligas_devuelve_ligas_existentes(cliente):
         headers=headers_con_token(1),
     )
 
-    respuesta = cliente.get("/ligas", headers=headers_con_token())
+    respuesta = cliente.get(
+        f"/club/{club_id}/ligas", headers=headers_con_token()
+    )
 
     assert respuesta.status_code == 200
     ligas = respuesta.json()
@@ -655,10 +692,11 @@ def test_get_ligas_devuelve_ligas_existentes(cliente):
     assert ligas[0]["creador_id"] == club_id
     assert ligas[0]["estado"] == "ABIERTA"
     assert ligas[0]["campeon_club_id"] is None
+    assert ligas[0]["participa"] is True
 
 
-@pytest.mark.parametrize("con_campeon", [False, True])
-def test_get_ligas_devuelve_campeon_guardado_en_bd(cliente, con_campeon):
+@pytest.mark.parametrize("estado", list(EstadoLiga))
+def test_get_ligas_devuelve_participacion_del_club_en_cualquier_estado(cliente, estado):
     club_id, ids_jugadores, comportamiento_id = preparar_club_con_seleccion()
     respuesta = cliente.post(
         "/Ligas",
@@ -666,20 +704,58 @@ def test_get_ligas_devuelve_campeon_guardado_en_bd(cliente, con_campeon):
         headers=headers_con_token(1),
     )
     assert respuesta.status_code == 201
+    campeon_club_id = club_id if estado == EstadoLiga.FINALIZADA else None
     with SessionLocal() as db:
         liga = db.query(Liga).one()
-        liga.estado = "FINALIZADA" if con_campeon else "INICIADA"
-        liga.campeon_club_id = club_id if con_campeon else None
+        liga.estado = estado.value
+        liga.campeon_club_id = campeon_club_id
+        otro_club = Club(nombre_club="Otro club de la cuenta", id_usuario=1)
+        db.add(otro_club)
+        db.flush()
+        otro_club_id = otro_club.id
         db.commit()
 
-    respuesta = cliente.get("/ligas", headers=headers_con_token())
+    for club_consultado, participa in [(club_id, True), (otro_club_id, False)]:
+        respuesta = cliente.get(
+            f"/club/{club_consultado}/ligas", headers=headers_con_token()
+        )
+        assert respuesta.status_code == 200
+        liga_listada, = respuesta.json()
+        assert liga_listada["campeon_club_id"] == campeon_club_id
+        assert liga_listada["estado"] == estado.value
+        assert liga_listada["participa"] is participa
+
+
+def test_get_ligas_consulta_inscripciones_una_vez_para_todo_el_listado(cliente):
+    club_id, ids_jugadores, comportamiento_id = preparar_club_con_seleccion()
+    datos = datos_liga(club_id, ids_jugadores, comportamiento_id)
+    for nombre in ("Liga Apertura", "Liga Clausura"):
+        respuesta = cliente.post(
+            "/Ligas", json={**datos, "nombre_liga": nombre}, headers=headers_con_token()
+        )
+        assert respuesta.status_code == 201
+
+    consultas_inscripciones = []
+
+    def registrar_consulta(conn, cursor, statement, parameters, context, executemany):
+        if statement.lstrip().upper().startswith("SELECT") and "clubes_en_liga" in statement:
+            consultas_inscripciones.append(statement)
+
+    event.listen(engine, "before_cursor_execute", registrar_consulta)
+    try:
+        respuesta = cliente.get(
+            f"/club/{club_id}/ligas", headers=headers_con_token()
+        )
+    finally:
+        event.remove(engine, "before_cursor_execute", registrar_consulta)
 
     assert respuesta.status_code == 200
-    assert respuesta.json()[0]["campeon_club_id"] == (club_id if con_campeon else None)
-    assert respuesta.json()[0]["estado"] == ("FINALIZADA" if con_campeon else "INICIADA")
+    assert [liga["participa"] for liga in respuesta.json()] == [True, True]
+    assert len(consultas_inscripciones) == 1
 
 
-def test_unirse_liga_emite_evento_websocket(cliente):
+@pytest.mark.parametrize("falla_aviso_al_club", [False, True])
+def test_unirse_liga_emite_evento_websocket(cliente, falla_aviso_al_club, caplog):
     club_creador, ids_creador, comportamiento_id = (
         preparar_club_con_seleccion(1)
     )
@@ -695,7 +771,11 @@ def test_unirse_liga_emite_evento_websocket(cliente):
     with patch(
         "Src.ws.websocket_manager.websocket_manager.broadcast_a_liga",
         new_callable=AsyncMock,
-    ) as broadcast_mock:
+    ) as broadcast_mock, patch(
+        "Src.ws.websocket_manager.websocket_manager.broadcast_a_club",
+        new_callable=AsyncMock,
+        side_effect=RuntimeError("Conexión cerrada") if falla_aviso_al_club else None,
+    ) as aviso_al_club:
         respuesta = cliente.put(
             f"/Liga/{liga_id}/unirse",
             json=datos_union(
@@ -708,6 +788,13 @@ def test_unirse_liga_emite_evento_websocket(cliente):
 
     assert respuesta.status_code == 200
 
+    aviso_al_club.assert_awaited_once_with(
+        club_invitado,
+        {"event": "inscripcion_liga_actualizada", "liga_id": liga_id},
+    )
+    if falla_aviso_al_club:
+        assert "No se pudo notificar al club" in caplog.text
+
     broadcast_mock.assert_awaited_once_with(
         liga_id,
         {
@@ -717,3 +804,53 @@ def test_unirse_liga_emite_evento_websocket(cliente):
             "avatar": "club.png",
         },
     )
+
+
+def test_unirse_y_abandonar_actualizan_participacion_y_notifican_al_club(cliente):
+    club_creador, ids_creador, comportamiento_id = preparar_club_con_seleccion(1)
+    club_invitado, ids_invitado, _ = preparar_club_con_seleccion(2)
+    liga_id = crear_liga(cliente, club_creador, ids_creador, comportamiento_id)
+    headers = headers_con_token(2)
+    evento = {"event": "inscripcion_liga_actualizada", "liga_id": liga_id}
+    ruta_union = f"/Liga/{liga_id}/unirse"
+    ruta_abandono = f"/ligas/{liga_id}/{club_invitado}"
+    datos = datos_union(club_invitado, ids_invitado, comportamiento_id)
+
+    def consultar_participacion():
+        respuesta = cliente.get(
+            f"/club/{club_invitado}/ligas", headers=headers
+        )
+        assert respuesta.status_code == 200
+        liga, = respuesta.json()
+        assert liga["liga_id"] == liga_id
+        return liga["participa"]
+
+    participacion_al_notificar = []
+
+    async def registrar_inscripcion_guardada(club_id, mensaje):
+        with SessionLocal() as db:
+            inscripcion = db.query(ClubesEnLiga).filter_by(
+                club_id=club_id, liga_id=mensaje["liga_id"]
+            ).one_or_none()
+        participacion_al_notificar.append(inscripcion is not None)
+
+    with patch(
+        "Src.ws.websocket_manager.websocket_manager.broadcast_a_club",
+        new_callable=AsyncMock,
+        side_effect=registrar_inscripcion_guardada,
+    ) as aviso_al_club:
+        assert consultar_participacion() is False
+        assert cliente.delete(ruta_abandono, headers=headers).status_code == 400
+        aviso_al_club.assert_not_awaited()
+
+        assert cliente.put(ruta_union, json=datos, headers=headers).status_code == 200
+        assert consultar_participacion() is True
+        assert cliente.put(ruta_union, json=datos, headers=headers).status_code == 409
+        aviso_al_club.assert_awaited_once_with(club_invitado, evento)
+        aviso_al_club.reset_mock()
+
+        assert cliente.delete(ruta_abandono, headers=headers).status_code == 200
+        assert consultar_participacion() is False
+        aviso_al_club.assert_awaited_once_with(club_invitado, evento)
+
+    assert participacion_al_notificar == [True, False]
