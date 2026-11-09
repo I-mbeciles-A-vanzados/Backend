@@ -101,6 +101,30 @@ def test_eliminar_comportamiento_elimina_correctamente(db):
     )
 
 
+def test_eliminar_comportamiento_permite_eliminar_tras_partido_finalizado(db):
+    comportamiento = Comportamiento(
+        id_usuario=7,
+        nombre="Buscar pelota",
+        codigo="def comportamiento():\n    return 1",
+    )
+    comportamiento.id = 10
+
+    _, query_partido, _, _ = configurar_db_eliminacion(
+        db,
+        comportamiento=comportamiento,
+        partido_activo=None,
+    )
+
+    eliminar_comportamiento(10, 7, db)
+
+    filtro_estado_activo = (
+        query_partido.join.return_value.filter.call_args.args[-1]
+    )
+    assert filtro_estado_activo.compare(Partido.estado == "INICIADO")
+    db.delete.assert_called_once_with(comportamiento)
+    db.commit.assert_called_once_with()
+
+
 def test_eliminar_comportamiento_inexistente_lanza_error(db):
 
     configurar_db_eliminacion(db)
