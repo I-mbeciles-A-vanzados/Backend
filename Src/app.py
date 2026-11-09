@@ -17,6 +17,12 @@ from .config.seed import (
     crear_comportamientos_por_default,
     crear_usuario_sistema,
 )
+from .models.ligas import (
+    Liga,
+    ClubesEnLiga,
+    SeleccionLiga,
+    EstadisticasClub,
+)
 
 app = FastAPI()
 app.add_middleware(

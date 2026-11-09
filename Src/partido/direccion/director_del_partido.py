@@ -19,7 +19,7 @@ Colaboradores:
 
 import asyncio
 import logging
-from typing import Mapping
+from typing import Callable, Mapping
 
 from ..engine.motor_de_juego import Gol, MotorDeJuego
 from ..cerebro.percepcion import constantes_de, percepcion_de
@@ -60,8 +60,13 @@ class DirectorDelPartido:
         total_ticks_partido: int,
         posicion_pelota_saque,
         posiciones_jugadores_saque: Mapping[int, object],
+        al_finalizar=None,
         selecciones_por_jugador: Mapping[int, int] | None = None,
         guardar_cambios=None,
+        actualizar_estado_partido: Callable[[str], None] | None = None,
+        ejecucion_continua: bool = False,
+        tipo_partido: str = "AMISTOSO",
+        liga_id: int | None = None,
     ):
         """
         posicion_pelota_saque:
@@ -107,18 +112,23 @@ class DirectorDelPartido:
                 f"{sorted(titulares_sin_comportamiento)}"
             )
 
+        self._tipo_partido = tipo_partido
+        self._liga_id = liga_id
         self._estado = estado
         self._cerebro = cerebro
         self._motor = motor
         self._total_ticks_partido = total_ticks_partido
         self._saque_pelota = posicion_pelota_saque
         self._saque_jugadores = dict(posiciones_jugadores_saque)
+        self._al_finalizar = al_finalizar
         self._selecciones_por_jugador = dict(selecciones_por_jugador or {
             jugador.id_jugador: jugador.id_jugador
             for equipo in estado.equipos
             for jugador in equipo.jugadores
         })
         self._guardar_cambios = guardar_cambios
+        self._actualizar_estado_partido = actualizar_estado_partido
+        self._ejecucion_continua = ejecucion_continua
         self._ultimo_entretiempo = 0
         self._finalizado = False
         self._error_partido = None
@@ -139,6 +149,10 @@ class DirectorDelPartido:
         """Devuelve el estado del partido en ejecución."""
         return self._estado
 
+    @property
+    def finalizado(self) -> bool:
+        """Devuelve True si el partido ya terminó, False si todavía está en curso."""
+        return self._finalizado
     # ------------------------------------------------------------------
     # API pública
     # ------------------------------------------------------------------
@@ -149,91 +163,14 @@ class DirectorDelPartido:
         try:
             await self._jugar()
         finally:
-            eliminar_partido_activo(self._estado.partido_id)
-
-    async def _jugar(self) -> None:
-        """
-        Ejecuta el partido en cuatro tiempos separados por tres
-        entretiempos.
-
-        La suma de los ticks ejecutados coincide con la duración
-        total configurada. Durante los entretiempos no se ejecutan
-        ticks de juego.
-        """
-        if self._iniciado:
-            raise ValueError("el partido ya empezó")
-
-        self._iniciado = True
-        registrar_partido_activo(self._estado.partido_id, self)
-
-        # 1. Notificar el inicio del partido.
-        mensaje_inicio = crear_mensaje_inicio_partido(
-            self._estado
-        )
-
-        await asyncio.wait_for(
-            websocket_manager.broadcast_a_partido(
-                self._estado.partido_id,
-                mensaje_inicio,
-            ),
-            timeout=TIMEOUT_INICIO_PARTIDO_SEGUNDOS,
-        )
-
-        # 2. Repartir los ticks entre los cuatro tiempos.
-        # Los ticks sobrantes se distribuyen entre los primeros
-        # tiempos para no perder ni duplicar ninguno.
-        ticks_base = (
-            self._total_ticks_partido // CANTIDAD_TIEMPOS
-        )
-        ticks_sobrantes = (
-            self._total_ticks_partido % CANTIDAD_TIEMPOS
-        )
-
-        ticks_por_tiempo = [
-            ticks_base + (
-                1 if indice < ticks_sobrantes else 0
-            )
-            for indice in range(CANTIDAD_TIEMPOS)
-        ]
-
-        # 3. Ejecutar los cuatro tiempos y sus entretiempos.
-        for indice_tiempo, cantidad_ticks in enumerate(
-            ticks_por_tiempo
-        ):
-            for indice_tick in range(cantidad_ticks):
-                await self.ejecutar_tick()
-
-                # No esperar después del último tick de cada tiempo.
-                if indice_tick < cantidad_ticks - 1:
-                    await asyncio.sleep(
-                        DURACION_TICK_SEGUNDOS
+            try:
+                if self._actualizar_estado_partido is not None:
+                    estado_final = (
+                        "FINALIZADO" if self._finalizado else "ERROR"
                     )
-
-            # Después de los tiempos 1, 2 y 3 hay un entretiempo.
-            if indice_tiempo < CANTIDAD_TIEMPOS - 1:
-                try:
-                    await self.entretiempo(
-                        numero_entretiempo=indice_tiempo + 1
-                    )
-                except Exception as error:
-                    self._error_partido = str(error)
-                    logger.exception(
-                        "No se pudo completar el entretiempo del partido %s",
-                        self._estado.partido_id,
-                    )
-                    return
-
-        self._finalizado = True
-
-        # 4. Notificar la finalización del partido.
-        mensaje_finalizacion = (
-            crear_mensaje_partido_finalizado(self._estado)
-        )
-
-        await websocket_manager.broadcast_a_partido(
-            self._estado.partido_id,
-            mensaje_finalizacion,
-        )
+                    self._actualizar_estado_partido(estado_final)
+            finally:
+                eliminar_partido_activo(self._estado.partido_id)
 
     def solicitar_cambio_jugadores(
         self,
@@ -330,6 +267,7 @@ class DirectorDelPartido:
         await asyncio.sleep(
             DURACION_ENTRETIEMPO_SEGUNDOS
         )
+        self._restablecer_posiciones_de_saque()
 
     async def ejecutar_tick(self) -> None:
         """
@@ -371,17 +309,16 @@ class DirectorDelPartido:
                 )
 
                 estado.sumar_gol(evento.id_club)
-
-                estado.reposicionar(
-                    self._saque_pelota,
-                    self._saque_jugadores,
-                )
+                estado.reposicionar(self._saque_pelota, self._saque_jugadores)
+                estado.fijar_movimiento_pelota(0, 0, 0)
+                self._motor.sincronizar_estado(estado)
 
         # 4. AVANZAR EL RELOJ DE JUEGO.
         estado.avanzar_tick()
 
         # 5. PUBLICAR EL NUEVO ESTADO.
         mensaje_tick = crear_mensaje_tick(estado)
+        mensaje_tick["tiempo_transcurrido"] = estado.tick_actual * DURACION_TICK_SEGUNDOS
 
         await websocket_manager.broadcast_a_partido(
             estado.partido_id,
@@ -391,6 +328,106 @@ class DirectorDelPartido:
     # ------------------------------------------------------------------
     # Métodos internos
     # ------------------------------------------------------------------
+    async def _jugar(self) -> None:
+        """
+        Ejecuta el partido en cuatro tiempos separados por tres
+        entretiempos.
+
+        La suma de los ticks ejecutados coincide con la duración
+        total configurada. Durante los entretiempos no se ejecutan
+        ticks de juego.
+        """
+        if self._iniciado:
+            raise ValueError("el partido ya empezó")
+
+        self._iniciado = True
+        registrar_partido_activo(self._estado.partido_id, self)
+
+        # 1. Notificar el inicio del partido.
+        mensaje_inicio = crear_mensaje_inicio_partido(
+            self._estado
+        )
+
+        await asyncio.wait_for(
+            websocket_manager.broadcast_a_partido(
+                self._estado.partido_id,
+                mensaje_inicio,
+            ),
+            timeout=TIMEOUT_INICIO_PARTIDO_SEGUNDOS,
+        )
+
+        # 2. Ejecutar los ticks.
+        if self._ejecucion_continua:
+            for indice_tick in range(self._total_ticks_partido):
+                await self.ejecutar_tick()
+                if indice_tick < self._total_ticks_partido - 1:
+                    await asyncio.sleep(DURACION_TICK_SEGUNDOS)
+        else:
+            # Repartir los ticks entre los cuatro tiempos.
+            # Los ticks sobrantes se distribuyen entre los primeros
+            # tiempos para no perder ni duplicar ninguno.
+            ticks_base = (
+                self._total_ticks_partido // CANTIDAD_TIEMPOS
+            )
+            ticks_sobrantes = (
+                self._total_ticks_partido % CANTIDAD_TIEMPOS
+            )
+
+            ticks_por_tiempo = [
+                ticks_base + (
+                    1 if indice < ticks_sobrantes else 0
+                )
+                for indice in range(CANTIDAD_TIEMPOS)
+            ]
+
+            # 3. Ejecutar los cuatro tiempos y sus entretiempos.
+            for indice_tiempo, cantidad_ticks in enumerate(
+                ticks_por_tiempo
+            ):
+                for indice_tick in range(cantidad_ticks):
+                    await self.ejecutar_tick()
+
+                    # No esperar después del último tick de cada tiempo.
+                    if indice_tick < cantidad_ticks - 1:
+                        await asyncio.sleep(
+                            DURACION_TICK_SEGUNDOS
+                        )
+
+                # Después de los tiempos 1, 2 y 3 hay un entretiempo.
+                if indice_tiempo < CANTIDAD_TIEMPOS - 1:
+                    try:
+                        await self.entretiempo(
+                            numero_entretiempo=indice_tiempo + 1
+                        )
+                    except Exception as error:
+                        self._error_partido = str(error)
+                        logger.exception(
+                            "No se pudo completar el entretiempo del partido %s",
+                            self._estado.partido_id,
+                        )
+                        return
+
+        equipo_creador, equipo_invitado = self._estado.equipos
+        resultado = {
+            "goles_club_creador": equipo_creador.goles,
+            "goles_club_invitado": equipo_invitado.goles,
+        }
+        if self._al_finalizar is not None:
+            self._al_finalizar(resultado)
+
+        self._finalizado = True
+
+        # 4. Notificar la finalización del partido.
+        mensaje_finalizacion = (
+            crear_mensaje_partido_finalizado(
+                self._estado, tipo=self._tipo_partido, liga_id=self._liga_id,
+            )
+        )
+
+        await websocket_manager.broadcast_a_partido(
+            self._estado.partido_id,
+            mensaje_finalizacion,
+        )
 
     def _aplicar_cambios_solicitados(self) -> list[dict]:
         """Aplica cambios y devuelve los datos para anunciarlos al frontend."""
@@ -434,12 +471,34 @@ class DirectorDelPartido:
         for titular, suplente, posicion_saque in preparados:
             sale, entra = titular.id_jugador, suplente.id_jugador
             titular.reemplazar_por(suplente)
+            suplente.mover_a(posicion_saque)
             self._saque_jugadores[sale] = (0, 0)
             self._saque_jugadores[entra] = posicion_saque
+
+        self._restablecer_posiciones_de_saque(
+            jugadores_a_recrear=tuple(
+                suplente.id_jugador
+                for _, suplente, _ in preparados
+            ),
+        )
 
         for id_club in self._cambios_pendientes:
             self._cambios_pendientes[id_club] = None
         return cambios
+
+    def _restablecer_posiciones_de_saque(
+        self,
+        *,
+        jugadores_a_recrear=(),
+    ) -> None:
+        self._estado.reposicionar(
+            self._saque_pelota,
+            self._saque_jugadores,
+        )
+        self._motor.sincronizar_estado(
+            self._estado,
+            jugadores_a_recrear=jugadores_a_recrear,
+        )
 
     @staticmethod
     def _ids_titulares_de(estado) -> list:

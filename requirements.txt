@@ -7,4 +7,5 @@ pytest-cov==7.1.0
 PyJWT==2.10.1
 httpx2
 websockets==17.2
+pymunk
 psutil

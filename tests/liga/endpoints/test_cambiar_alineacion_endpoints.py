@@ -101,7 +101,7 @@ def preparar_club_con_seleccion(usuario_id=1):
 def datos_liga(club_id, ids_jugadores, comportamiento_id):
     return {
         "nombre_liga": "Liga Apertura",
-        "duracion_partido": 90,
+        "duracion_partido": 5,
         "min_equipos": 3,
         "max_equipos": 8,
         "privada": False,
