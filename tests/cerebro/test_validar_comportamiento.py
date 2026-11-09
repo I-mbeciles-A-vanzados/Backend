@@ -217,6 +217,40 @@ def test_acepta_funciones_auxiliares_antes_y_despues_de_comportamiento(validador
     assert validador.validar_modulo(codigo) is None
 
 
+def test_acepta_asignar_una_funcion_auxiliar_a_una_variable(validador):
+    codigo = (
+        "def auxiliar():\n"
+        "    pass\n"
+        "def comportamiento():\n"
+        "    variable = auxiliar\n"
+    )
+
+    assert validador.validar_modulo(codigo) is None
+
+
+@pytest.mark.parametrize(
+    "cuerpo",
+    [
+        "aceptar(auxiliar)",
+        "variable = auxiliar\naceptar(variable)",
+    ],
+    ids=["funcion-directa", "alias-de-funcion"],
+)
+def test_rechaza_pasar_funciones_auxiliares_como_argumentos(validador, cuerpo):
+    cuerpo_indentado = "\n".join(f"    {linea}" for linea in cuerpo.splitlines())
+    codigo = (
+        "def auxiliar():\n"
+        "    pass\n"
+        "def aceptar(callback):\n"
+        "    pass\n"
+        "def comportamiento():\n"
+        f"{cuerpo_indentado}\n"
+    )
+
+    with pytest.raises(ErrorValidacionComportamiento, match="pasar funciones auxiliares"):
+        validador.validar_modulo(codigo)
+
+
 @pytest.mark.parametrize(
     "llamada",
     [

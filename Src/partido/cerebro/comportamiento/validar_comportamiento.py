@@ -255,6 +255,7 @@ class ValidadorComportamiento:
         errores: List[str] = []
         funciones_usuario: Dict[str, ast.FunctionDef] = {}
 
+        # Me dijo si hay docstring, si lo hay avanzo de posicion
         cuerpo = arbol.body
         posicion_inicio = 0
         if (
@@ -265,15 +266,19 @@ class ValidadorComportamiento:
         ):
             posicion_inicio = 1
 
+        # Si no hay cuerpo (o sea codigo completamente vacio) o solo hay docstring, el codigo esta mal
+        # se rechaza
         if not cuerpo or posicion_inicio >= len(cuerpo):
             errores.append(
                 "Debe haber exactamente una función llamada `comportamiento`."
             )
             return errores, funciones_usuario
 
-        # Validar que todas las instrucciones de nivel superior sean definiciones de funciones
+        # Validar que todas las instrucciones de nivel superior (cuerpo del archivo) sean definiciones de funciones
+
         for i, instruccion in enumerate(cuerpo[posicion_inicio:], start=posicion_inicio):
             if not isinstance(instruccion, ast.FunctionDef):
+                # Encontramos error -> lo guardamos en la lista de errores
                 linea = getattr(instruccion, "lineno", "?")
                 if i == posicion_inicio:
                     errores.append(
@@ -342,6 +347,29 @@ class _VisitanteComportamiento(ast.NodeVisitor):
         self.errores: List[str] = []
         self.funcion_actual: str = ""
         self.grafo_llamadas: Dict[str, Set[Tuple[str, int]]] = {}
+        self.funciones_llamadas: Set[int] = set()
+        self.aliases_funcion: Dict[str, Set[str]] = {}
+        self.funciones_asignadas: Set[int] = set()
+
+    def visit_Name(self, nodo):
+        es_funcion = nodo.id in self.funciones_usuario
+        es_alias = nodo.id in self.aliases_funcion.get(self.funcion_actual, set())
+        if (isinstance(nodo.ctx, ast.Load) and (es_funcion or es_alias)
+                and id(nodo) not in self.funciones_llamadas | self.funciones_asignadas):
+            self.errores.append(
+                f"No se permite pasar funciones auxiliares como valores o argumentos (línea {nodo.lineno})"
+            )
+
+    def visit_Assign(self, nodo):
+        alias_directo = isinstance(nodo.value, ast.Name) and nodo.value.id in self.funciones_usuario
+        if alias_directo:
+            self.funciones_asignadas.add(id(nodo.value))
+            self.aliases_funcion.setdefault(self.funcion_actual, set()).update(
+                objetivo.id for objetivo in nodo.targets if isinstance(objetivo, ast.Name)
+            )
+        self.generic_visit(nodo)
+        if alias_directo:
+            self.funciones_asignadas.discard(id(nodo.value))
 
     def visit_FunctionDef(self, nodo):
         funcion_anterior = self.funcion_actual
@@ -489,5 +517,8 @@ class _VisitanteComportamiento(ast.NodeVisitor):
                 f"Llamada no permitida (línea {nodo.lineno})"
             )
 
-        # Continuar con recorrido en profundidad
+        if isinstance(funcion, ast.Name):
+            self.funciones_llamadas.add(id(funcion))
         self.generic_visit(nodo)
+        if isinstance(funcion, ast.Name):
+            self.funciones_llamadas.discard(id(funcion))
