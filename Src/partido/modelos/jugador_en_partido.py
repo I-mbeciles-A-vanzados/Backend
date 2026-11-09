@@ -30,6 +30,7 @@ class JugadorEnPartido:
         comportamiento_cargado: Optional[ComportamientoCargado] = None,
         dorsal: Optional[int] = None,
         nombre_jugador: Optional[str] = None,
+        seleccion_partido_id: int | None = None,
     ):
 
         if es_titular and (
@@ -55,6 +56,7 @@ class JugadorEnPartido:
         self._comportamiento_cargado = comportamiento_cargado
         self._esperando_cambio = False
         self._tick_disponible_para_patear = 0
+        self._seleccion_partido_id = seleccion_partido_id
 
 
     @property
@@ -97,6 +99,10 @@ class JugadorEnPartido:
     def esperando_cambio(self) -> bool:
         return self._esperando_cambio
 
+    @property
+    def seleccion_partido_id(self) -> int | None:
+        return self._seleccion_partido_id
+
     def cambiar_comportamiento(
         self,
         id_comportamiento: Optional[int],
@@ -123,3 +129,25 @@ class JugadorEnPartido:
             f"JugadorEnPartido(id={self._id_jugador}, {rol}, "
             f"pos={tuple(self._posicion_tick)}, comportamiento={self._id_comportamiento})"
         )
+
+
+    def reemplazar_por(self, suplente: "JugadorEnPartido") -> None:
+        if self is suplente:
+            raise ValueError("Los jugadores deben ser distintos")
+        if not self.es_titular or suplente.es_titular:
+            raise ValueError("Roles inválidos para la sustitución")
+        if self.id_comportamiento is None or self.comportamiento_cargado is None:
+            raise ValueError("El nuevo titular necesita comportamiento")
+
+        posicion = self.posicion_tick
+        suplente.cambiar_comportamiento(
+            self.id_comportamiento,
+            self.comportamiento_cargado,
+        )
+        self.cambiar_comportamiento(None, None)
+        self._es_titular = False
+        self._esperando_cambio = False
+        suplente._es_titular = True
+        suplente._esperando_cambio = False
+        suplente.mover_a(posicion)
+        self.mover_a((0, 0))

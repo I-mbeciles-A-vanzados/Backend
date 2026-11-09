@@ -7,8 +7,8 @@ from Src.partido.cerebro.contexto_ejecucion import Intencion
 from Src.partido.direccion.director_del_partido import DirectorDelPartido
 from Src.partido.engine.motor_de_juego import Gol
 from Src.partido.partidos_activos import obtener
-from Src.services import partido_service
 from Src.ws.websocket_manager import websocket_manager
+from Src.partido.direccion import director_del_partido as modulo_director
 
 
 class CerebroQuieto:
@@ -38,6 +38,36 @@ class MotorDeEventos:
         self.llamadas.append((estado, intenciones))
         return self.eventos
 
+    def sincronizar_estado(
+        self,
+        estado,
+        *,
+        jugadores_a_recrear=(),
+    ):
+        self.estado_sincronizado = estado
+        self.jugadores_a_recrear = tuple(jugadores_a_recrear)
+        
+def nombres_eventos(enviar):
+    return [
+        llamada.args[1].get("event")
+        or llamada.args[1].get("evento")
+        for llamada in enviar.await_args_list
+    ]
+
+
+
+@pytest.fixture(autouse=True)
+def duraciones_de_prueba(monkeypatch):
+    monkeypatch.setattr(
+        modulo_director,
+        "DURACION_TICK_SEGUNDOS",
+        0,
+    )
+    monkeypatch.setattr(
+        modulo_director,
+        "DURACION_ENTRETIEMPO_SEGUNDOS",
+        0,
+    )
 
 def crear_director(
     estado_partido,
@@ -45,6 +75,9 @@ def crear_director(
     cerebro=None,
     total_ticks_partido=0,
     posiciones_jugadores_saque=None,
+    actualizar_estado_partido=None,
+    tipo_partido="AMISTOSO",
+    liga_id=None,
 ):
     if posiciones_jugadores_saque is None:
         posiciones_jugadores_saque = {
@@ -60,6 +93,9 @@ def crear_director(
         total_ticks_partido=total_ticks_partido,
         posicion_pelota_saque=estado_partido.posicion_pelota,
         posiciones_jugadores_saque=posiciones_jugadores_saque,
+        actualizar_estado_partido=actualizar_estado_partido,
+        tipo_partido=tipo_partido,
+        liga_id=liga_id,
     )
 
 
@@ -68,15 +104,12 @@ def test_jugar_espera_y_envia_todos_los_eventos_del_partido(
     monkeypatch,
 ):
     enviar = AsyncMock()
-    monkeypatch.setattr(
-        websocket_manager,
-        "broadcast_a_partido",
-        enviar,
-    )
-
+    monkeypatch.setattr(websocket_manager, "broadcast_a_partido", enviar)
+    estado_partido.fijar_movimiento_pelota(1, 0, 3)
+    motor = MotorDeEventos([Gol(id_club=1)])
     director = crear_director(
         estado_partido,
-        MotorDeEventos([Gol(id_club=1)]),
+        motor,
         total_ticks_partido=1,
     )
 
@@ -86,13 +119,13 @@ def test_jugar_espera_y_envia_todos_los_eventos_del_partido(
 
     assert obtener(estado_partido.partido_id) is None
 
-    assert [
-        llamada.args[1]["evento"]
-        for llamada in enviar.await_args_list
-    ] == [
+    assert nombres_eventos(enviar) == [
         "inicio_partido",
         "gol",
         "tick",
+        "entretiempo",
+        "entretiempo",
+        "entretiempo",
         "partido_finalizado",
     ]
 
@@ -102,7 +135,54 @@ def test_jugar_espera_y_envia_todos_los_eventos_del_partido(
     )
 
     assert estado_partido.goles_de(1) == 1
+    assert estado_partido.movimiento_pelota == (0, 0, 0)
     assert estado_partido.tick_actual == 1
+    assert motor.estado_sincronizado is estado_partido
+
+
+def test_jugar_persiste_finalizacion_y_limpia_el_registro(
+    estado_partido,
+    monkeypatch,
+):
+    actualizar_estado = MagicMock()
+    monkeypatch.setattr(
+        websocket_manager,
+        "broadcast_a_partido",
+        AsyncMock(),
+    )
+    director = crear_director(
+        estado_partido,
+        MotorDeEventos(),
+        actualizar_estado_partido=actualizar_estado,
+    )
+
+    asyncio.run(director.jugar())
+
+    actualizar_estado.assert_called_once_with("FINALIZADO")
+    assert obtener(estado_partido.partido_id) is None
+
+
+def test_fallo_de_partido_persiste_error_y_limpia_el_registro(
+    estado_partido,
+    monkeypatch,
+):
+    actualizar_estado = MagicMock()
+    monkeypatch.setattr(
+        websocket_manager,
+        "broadcast_a_partido",
+        AsyncMock(side_effect=RuntimeError("websocket caído")),
+    )
+    director = crear_director(
+        estado_partido,
+        MotorDeEventos(),
+        actualizar_estado_partido=actualizar_estado,
+    )
+
+    with pytest.raises(RuntimeError, match="websocket caído"):
+        asyncio.run(director.jugar())
+
+    actualizar_estado.assert_called_once_with("ERROR")
+    assert obtener(estado_partido.partido_id) is None
 
 
 def test_jugar_persiste_finalizacion_antes_de_limpiar_partido_activo(
@@ -116,6 +196,7 @@ def test_jugar_persiste_finalizacion_antes_de_limpiar_partido_activo(
         enviar,
     )
     finalizar = MagicMock()
+    actualizar_estado = MagicMock()
     director = DirectorDelPartido(
         estado=estado_partido,
         cerebro=CerebroQuieto(),
@@ -128,28 +209,24 @@ def test_jugar_persiste_finalizacion_antes_de_limpiar_partido_activo(
             for jugador in equipo.titulares
         },
         al_finalizar=finalizar,
+        actualizar_estado_partido=actualizar_estado,
     )
 
     asyncio.run(director.jugar())
 
-    finalizar.assert_called_once_with()
+    finalizar.assert_called_once_with({
+        "goles_club_creador": 0,
+        "goles_club_invitado": 0,
+    })
+    actualizar_estado.assert_called_once_with("FINALIZADO")
     assert obtener(estado_partido.partido_id) is None
-    assert [
-        llamada.args[1]["evento"]
-        for llamada in enviar.await_args_list
-    ] == ["inicio_partido", "partido_finalizado"]
-
-
-def test_marcar_partido_finalizado_persiste_estado_terminal(monkeypatch):
-    db = MagicMock()
-    monkeypatch.setattr(partido_service, "SessionLocal", lambda: db)
-
-    partido_service._marcar_partido_finalizado(42)
-
-    actualizacion = db.execute.call_args.args[0]
-    assert actualizacion.compile().params["estado"] == "FINALIZADO"
-    db.commit.assert_called_once_with()
-    db.close.assert_called_once_with()
+    assert nombres_eventos(enviar) == [
+        "inicio_partido",
+        "entretiempo",
+        "entretiempo",
+        "entretiempo",
+        "partido_finalizado",
+    ]
 
 
 def test_ejecutar_tick_decide_por_titular_y_publica_sin_gol(
@@ -194,6 +271,9 @@ def test_ejecutar_tick_decide_por_titular_y_publica_sin_gol(
         estado_partido.partido_id,
         {
             "evento": "tick",
+            "tick_actual": 1,
+            "goles_por_club": {"1": 0, "2": 0},
+            "tiempo_transcurrido": modulo_director.DURACION_TICK_SEGUNDOS,
             "Jugadores": [
                 {
                     "id": jugador.id_jugador,
@@ -259,13 +339,13 @@ def test_jugar_ejecuta_la_cantidad_configurada_de_ticks(
 
     asyncio.run(director.jugar())
 
-    assert [
-        llamada.args[1]["evento"]
-        for llamada in enviar.await_args_list
-    ] == [
+    assert nombres_eventos(enviar) == [
         "inicio_partido",
         "tick",
+        "entretiempo",
         "tick",
+        "entretiempo",
+        "entretiempo",
         "partido_finalizado",
     ]
 
@@ -301,13 +381,13 @@ def test_jugar_no_permite_iniciar_dos_veces(
 
     assert obtener(estado_partido.partido_id) is None
 
-    assert [
-        llamada.args[1]["evento"]
-        for llamada in enviar.await_args_list
-    ] == [
-        "inicio_partido",
-        "partido_finalizado",
-    ]
+    assert nombres_eventos(enviar) == [
+    "inicio_partido",
+    "entretiempo",
+    "entretiempo",
+    "entretiempo",
+    "partido_finalizado",
+]
 
     assert motor.llamadas == []
 
@@ -488,3 +568,16 @@ def test_jugar_aplica_timeout_al_mensaje_de_inicio(
 
     with pytest.raises(TimeoutError):
         asyncio.run(director.jugar())
+
+
+@pytest.mark.parametrize("tipo,liga_id", [("AMISTOSO", None), ("LIGA", 7)])
+def test_evento_final_identifica_tipo_y_liga(estado_partido, monkeypatch, tipo, liga_id):
+    enviar = AsyncMock()
+    monkeypatch.setattr(websocket_manager, "broadcast_a_partido", enviar)
+    director = crear_director(estado_partido, MotorDeEventos(), tipo_partido=tipo, liga_id=liga_id)
+    asyncio.run(director.jugar())
+    finales = [llamada.args[1] for llamada in enviar.await_args_list
+               if llamada.args[1]["evento"] == "partido_finalizado"]
+    assert len(finales) == 1
+    assert finales[0]["tipo"] == tipo
+    assert finales[0]["liga_id"] == liga_id

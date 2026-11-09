@@ -39,7 +39,7 @@ def crear_club(db, usuario_id, nombre, avatar):
 def crear_liga(db, nombre, club_creador, clubes_inscriptos):
     liga = Liga(
         nombre_liga=nombre,
-        duracion_partido=90,
+        duracion_partido=5,
         min_equipos=3,
         max_equipos=8,
         privada=False,

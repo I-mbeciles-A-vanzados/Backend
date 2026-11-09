@@ -1,3 +1,5 @@
+import asyncio
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from fastapi.responses import JSONResponse
@@ -22,6 +24,16 @@ from ..services.comportamiento_service import (
     UsuarioEnPartidoError,
     DatosComportamientoInvalidosError,
     actualizar_comportamiento,
+)
+
+from ..services.preview_service import (
+    AccesoComportamientoDenegadoError,
+    ComportamientoNoExisteError,
+    iniciar_prueba_comportamiento,
+)
+from ..partido.cerebro.comportamiento.cargador import ErrorDeCargaDeComportamiento
+from ..partido.pruebas_pendientes import (
+    TIEMPO_CONEXION_SEGUNDOS, pruebas_pendientes, registrar,
 )
 
 router = APIRouter()
@@ -121,4 +133,30 @@ def modificar_comportamiento(
         "comportamiento_id": comportamiento.id,
         "nombre": comportamiento.nombre,
         "codigo": comportamiento.codigo,
+    }
+
+@router.post("/usuario/comportamientos/{comportamiento_id}/prueba", status_code=201)
+async def crear_prueba_comportamiento_endpoint(
+    comportamiento_id: int,
+    usuario_id: int = Depends(obtener_id_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    try:
+        prueba_id, director = iniciar_prueba_comportamiento(
+            comportamiento_id, usuario_id, db,
+        )
+    except ComportamientoNoExisteError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except AccesoComportamientoDenegadoError as error:
+        raise HTTPException(status_code=403, detail=str(error)) from error
+    except ErrorDeCargaDeComportamiento as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+    # guarda la prueba pendiente en el registro definido en pruebas_pendientes
+    registrar(prueba_id, usuario_id, director)
+    asyncio.get_running_loop().call_later(
+        TIEMPO_CONEXION_SEGUNDOS, pruebas_pendientes.pop, prueba_id, None,
+    )
+    return {
+        "prueba_id": prueba_id,
     }

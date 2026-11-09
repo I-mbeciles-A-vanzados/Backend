@@ -52,7 +52,7 @@ def crear_liga(cantidad_clubes=4, estado="INICIADA"):
 
         liga = Liga(
             nombre_liga="Liga de prueba",
-            duracion_partido=90,
+            duracion_partido=5,
             min_equipos=2,
             max_equipos=8,
             privada=False,
@@ -268,3 +268,35 @@ def test_get_fixture_requiere_autenticacion(cliente):
     )
 
     assert respuesta.status_code == 401
+
+@pytest.mark.parametrize("sin_avatar", [False, True])
+def test_get_fixture_expone_nombre_y_avatar_de_ambos_clubes(cliente, sin_avatar):
+    from Src.services.liga_services import generar_fixture
+
+    liga_id, clubes = crear_liga(4)
+    esperados = {}
+    with SessionLocal() as db:
+        for club_id in clubes:
+            club = db.get(Club, club_id)
+            club.avatar = None if sin_avatar else f"avatar-{club_id}.png"
+            esperados[club_id] = (club.nombre_club, club.avatar)
+        db.commit()
+        generar_fixture(liga_id, db)
+
+    respuesta = cliente.get(
+        URL_OBTENER_FIXTURE.format(liga_id),
+        headers=crear_headers(),
+    )
+
+    assert respuesta.status_code == 200
+    partidos = [
+        partido
+        for fecha in respuesta.json()["fechas"]
+        for partido in fecha["partidos"]
+    ]
+    assert len(partidos) == 6
+    for partido in partidos:
+        for lado in ("creador", "invitado"):
+            nombre, avatar = esperados[partido[f"club_{lado}_id"]]
+            assert partido[f"club_{lado}_nombre"] == nombre
+            assert partido[f"club_{lado}_avatar"] == avatar
