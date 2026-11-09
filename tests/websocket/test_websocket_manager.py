@@ -236,3 +236,50 @@ def test_reanudar_o_finalizar_quita_cambios_del_snapshot():
         recibido = websocket.send_json.await_args_list[0].args[0]
         assert "cambios_entretiempo" not in recibido
         assert recibido["estado"] == ("JUGANDO" if evento == "tick" else "FINALIZADO")
+
+
+@pytest.mark.parametrize("evento", ["fin_partido", "liga_finalizada"])
+def test_reconexion_liga_recibe_ultima_clasificacion_completa(evento):
+    manager = WebSocketManager()
+    asyncio.run(manager.broadcast_a_liga(7, {
+        "event": "fin_partido", "liga_id": 7,
+        "clasificacion": [{"club_id": 1, "puntos": 0}],
+    }))
+    mensaje = {"event": evento, "liga_id": 7,
+               "clasificacion": [{"club_id": 1, "puntos": 3}]}
+    if evento == "liga_finalizada":
+        mensaje["campeon_club_id"] = 1
+    asyncio.run(manager.broadcast_a_liga(7, mensaje))
+    asyncio.run(manager.broadcast_a_liga(7, {"event": "inicio_fecha", "numero_fecha": 2}))
+    websocket = AsyncMock()
+    asyncio.run(manager.conectar_a_liga(7, websocket))
+    websocket.send_json.assert_awaited_once_with(mensaje)
+    ajeno = AsyncMock()
+    asyncio.run(manager.conectar_a_liga(8, ajeno))
+    ajeno.send_json.assert_not_awaited()
+
+
+def test_clasificacion_se_guarda_antes_de_un_envio_fallido_y_como_copia():
+    manager = WebSocketManager()
+    manager.liga_connections[7] = [AsyncMock(send_json=AsyncMock(side_effect=RuntimeError()))]
+    mensaje = {"event": "fin_partido", "liga_id": 7,
+               "clasificacion": [{"club_id": 1, "puntos": 3}]}
+    with pytest.raises(RuntimeError):
+        asyncio.run(manager.broadcast_a_liga(7, mensaje))
+    mensaje["clasificacion"][0]["puntos"] = 99
+    websocket = AsyncMock()
+    asyncio.run(manager.conectar_a_liga(7, websocket))
+    recibido = websocket.send_json.await_args.args[0]
+    assert recibido["clasificacion"][0]["puntos"] == 3
+    recibido["clasificacion"].clear()
+    assert manager.clasificaciones_liga[7]["clasificacion"] == [{"club_id": 1, "puntos": 3}]
+
+
+def test_reconexion_recibe_tabla_inicial_en_cero():
+    manager = WebSocketManager()
+    mensaje = {"evento": "liga_iniciada", "liga_id": 7,
+               "clasificacion": [{"club_id": 1, "puntos": 0}]}
+    asyncio.run(manager.broadcast_a_liga(7, mensaje))
+    websocket = AsyncMock()
+    asyncio.run(manager.conectar_a_liga(7, websocket))
+    websocket.send_json.assert_awaited_once_with(mensaje)

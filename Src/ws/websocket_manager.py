@@ -8,6 +8,7 @@ class WebSocketManager:
     def __init__(self):
         self.active_connections: dict[int, list[WebSocket]] = {}
         self.liga_connections: dict[int, list[WebSocket]] = {}
+        self.clasificaciones_liga: dict[int, dict] = {}
         self.partido_connections: dict[int, list[WebSocket]] = {}
         self.active_user_connections: dict[int, list[WebSocket]] = {}
         self.inicios_partido: dict[int, dict] = {}
@@ -35,6 +36,9 @@ class WebSocketManager:
     async def conectar_a_liga(self, liga_id: int, websocket: WebSocket) -> None:
         await websocket.accept()
         self.liga_connections.setdefault(liga_id, []).append(websocket)
+        clasificacion = self.clasificaciones_liga.get(liga_id)
+        if clasificacion is not None:
+            await websocket.send_json(deepcopy(clasificacion))
 
     def desconectar_de_liga(self, liga_id: int, websocket: WebSocket) -> None:
         conexiones = self.liga_connections.get(liga_id)
@@ -46,6 +50,9 @@ class WebSocketManager:
             del self.liga_connections[liga_id]
 
     async def broadcast_a_liga(self, liga_id: int, mensaje: dict) -> None:
+        if "clasificacion" in mensaje:
+            # conservar el ultimo mensaje completo, aunque no haya conectados
+            self.clasificaciones_liga[liga_id] = deepcopy(mensaje)
         for websocket in list(self.liga_connections.get(liga_id, [])):
             await websocket.send_json(mensaje)
 
