@@ -37,6 +37,7 @@ class LigaResponse(BaseModel):
     creador_id: int
     estado: str
     campeon_club_id: int | None = None
+    participa: bool
 
 
 class ClubEnLigaResponse(BaseModel):
