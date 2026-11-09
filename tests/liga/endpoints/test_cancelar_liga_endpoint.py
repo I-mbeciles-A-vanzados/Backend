@@ -1,9 +1,11 @@
-from unittest.mock import AsyncMock, call, patch
+import asyncio
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 from fastapi.testclient import TestClient
 
 from Src.app import app
+from Src.endpoints.liga_endpoints import cancelar_liga_endpoint
 from Src.config.bd import SessionLocal
 from Src.config.security import crear_token_de_acceso
 from Src.models.club import Club
@@ -11,6 +13,7 @@ from Src.models.comportamiento import Comportamiento
 from Src.models.jugador import Jugador
 from Src.models.ligas import (
     ClubesEnLiga,
+    EstadisticasClub,
     Liga,
     SeleccionLiga,
 )
@@ -28,6 +31,40 @@ def _headers_con_token(usuario_id: int) -> dict[str, str]:
         f"usuario{usuario_id}@prueba.com",
     )
     return {"Authorization": f"Bearer {token}"}
+
+
+def test_endpoint_emite_eventos_de_retiro_y_actualizacion_de_lista():
+    resultado = {
+        "clubes_inscriptos": [10, 20],
+        "club_creador_id": 10,
+    }
+    with (
+        patch("Src.endpoints.liga_endpoints.cancelar_liga", return_value=resultado),
+        patch(
+            "Src.endpoints.liga_endpoints.websocket_manager.broadcast_a_club",
+            new_callable=AsyncMock,
+        ) as broadcast_mock,
+    ):
+        respuesta = asyncio.run(
+            cancelar_liga_endpoint(7, usuario_id=1, db=MagicMock())
+        )
+
+    assert respuesta == {"liga_id": 7, "estado": "CANCELADA"}
+    broadcast_mock.assert_has_awaits(
+        [
+            call(10, {"event": "liga_cancelada", "liga_id": 7}),
+            call(
+                20,
+                {
+                    "evento": "liga.cancelada",
+                    "liga_id": 7,
+                    "mensaje": "La liga fue cancelada por su creador y tu club fue retirado.",
+                },
+            ),
+            call(20, {"event": "liga_cancelada", "liga_id": 7}),
+        ],
+        any_order=True,
+    )
 
 
 def _preparar_liga(cliente: TestClient, estado: str = "ABIERTA"):
@@ -162,22 +199,43 @@ def test_cancelar_liga_elimina_inscripciones_y_notifica_a_todos_los_clubes(
     )
     db = SessionLocal()
     try:
+        partido_fixture = Partido(
+            tipo="LIGA",
+            estado="PENDIENTE",
+            club_creador_id=club_creador_id,
+            club_invitado_id=club_inscripto_id,
+            liga_id=liga_id,
+            numero_fecha=1,
+        )
         partido_amistoso = Partido(
             tipo="AMISTOSO",
             estado="PENDIENTE",
             club_creador_id=club_creador_id,
             club_invitado_id=club_inscripto_id,
         )
-        db.add(partido_amistoso)
+        db.add_all(
+            [
+                partido_fixture,
+                partido_amistoso,
+                EstadisticasClub(liga_id=liga_id, club_id=club_creador_id),
+                EstadisticasClub(liga_id=liga_id, club_id=club_inscripto_id),
+            ]
+        )
         db.flush()
         partido_amistoso_id = partido_amistoso.id
+        partido_fixture_id = partido_fixture.id
         db.commit()
     finally:
         db.close()
 
-    mensaje = {
+    mensaje_lista = {
         "event": "liga_cancelada",
         "liga_id": liga_id,
+    }
+    mensaje_retiro = {
+        "evento": "liga.cancelada",
+        "liga_id": liga_id,
+        "mensaje": "La liga fue cancelada por su creador y tu club fue retirado.",
     }
     with patch(
         "Src.endpoints.liga_endpoints.websocket_manager.broadcast_a_club",
@@ -195,17 +253,21 @@ def test_cancelar_liga_elimina_inscripciones_y_notifica_a_todos_los_clubes(
     }
     broadcast_mock.assert_has_awaits(
         [
-            call(club_creador_id, mensaje),
-            call(club_inscripto_id, mensaje),
+            call(club_creador_id, mensaje_lista),
+            call(club_inscripto_id, mensaje_retiro),
+            call(club_inscripto_id, mensaje_lista),
         ],
         any_order=True,
     )
+    assert broadcast_mock.await_count == 3
 
     db = SessionLocal()
     try:
         assert db.get(Liga, liga_id) is None
         assert db.query(ClubesEnLiga).filter_by(liga_id=liga_id).count() == 0
         assert db.query(SeleccionLiga).filter_by(liga_id=liga_id).count() == 0
+        assert db.query(EstadisticasClub).filter_by(liga_id=liga_id).count() == 0
+        assert db.get(Partido, partido_fixture_id) is None
         partido_amistoso_persistido = db.get(Partido, partido_amistoso_id)
         assert partido_amistoso_persistido is not None
         assert partido_amistoso_persistido.tipo == "AMISTOSO"

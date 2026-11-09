@@ -4,7 +4,8 @@ from unittest.mock import MagicMock
 import pytest
 from sqlalchemy.exc import SQLAlchemyError
 
-from Src.models.ligas import ClubesEnLiga, SeleccionLiga
+from Src.models.ligas import ClubesEnLiga, EstadisticasClub, SeleccionLiga
+from Src.models.partido import Partido, SeleccionPartido
 from Src.services.liga_services import (
     CancelacionLigaNoAutorizadaError,
     DatosLigaInvalidosError,
@@ -30,14 +31,25 @@ def test_cancelar_liga_elimina_la_liga_y_devuelve_clubes_inscriptos(estado):
     ]
     db.query.return_value.filter.return_value.delete.return_value = 1
 
-    clubes_notificados = cancelar_liga(7, 1, db)
+    resultado = cancelar_liga(7, 1, db)
 
-    assert clubes_notificados == [10, 20]
-    assert [llamada.args[0] for llamada in db.query.call_args_list] == [
+    assert resultado == {
+        "clubes_inscriptos": [10, 20],
+        "club_creador_id": 10,
+    }
+    consultas_esperadas = [
         ClubesEnLiga.club_id,
+        SeleccionPartido,
+        Partido.id,
+        Partido,
+        EstadisticasClub,
         SeleccionLiga,
         ClubesEnLiga,
     ]
+    assert all(
+        llamada.args[0] is consulta
+        for llamada, consulta in zip(db.query.call_args_list, consultas_esperadas)
+    )
     assert db.delete.call_args_list[-1].args == (liga,)
     db.commit.assert_called_once_with()
     db.rollback.assert_not_called()

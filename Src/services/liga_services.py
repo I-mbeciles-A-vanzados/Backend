@@ -12,7 +12,7 @@ from sqlalchemy import func, select, update
 from ..models.club import Club
 from ..models.comportamiento import Comportamiento
 from ..models.jugador import Jugador
-from ..models.partido import Partido
+from ..models.partido import Partido, SeleccionPartido
 from ..models.ligas import ClubesEnLiga, EstadoLiga, Liga, SeleccionLiga
 from ..schemas.liga_schemas import CrearLigaRequest, UnirseLigaRequest, SeleccionClubRequest
 
@@ -549,7 +549,7 @@ def cancelar_liga(
     liga_id: int,
     usuario_id: int,
     db: Session,
-) -> list[int]:
+) -> dict[str, int | list[int]]:
     liga = db.get(Liga, liga_id)
     if liga is None:
         raise LigaNoEncontradaError("La liga no existe")
@@ -578,8 +578,19 @@ def cancelar_liga(
             .all()
         )
     ]
-
+    club_creador_id = liga.creador_club_id
     try:
+        db.query(SeleccionPartido).filter(
+            SeleccionPartido.partido_id.in_(
+                db.query(Partido.id).filter(Partido.liga_id == liga_id)
+            )
+        ).delete(synchronize_session=False)
+        db.query(Partido).filter(Partido.liga_id == liga_id).delete(
+            synchronize_session=False
+        )
+        db.query(EstadisticasClub).filter(
+            EstadisticasClub.liga_id == liga_id
+        ).delete(synchronize_session=False)
         db.query(SeleccionLiga).filter(
             SeleccionLiga.liga_id == liga_id
         ).delete(synchronize_session=False)
@@ -595,7 +606,10 @@ def cancelar_liga(
             "No se pudo cancelar la liga"
         ) from error
 
-    return clubes_inscriptos
+    return {
+        "clubes_inscriptos": clubes_inscriptos,
+        "club_creador_id": club_creador_id,
+    }
 
 
 def cambiar_alineacion(
