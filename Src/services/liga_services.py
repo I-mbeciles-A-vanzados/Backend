@@ -13,7 +13,7 @@ from sqlalchemy import func, select, update
 from ..models.club import Club
 from ..models.comportamiento import Comportamiento
 from ..models.jugador import Jugador
-from ..models.partido import Partido
+from ..models.partido import Partido, SeleccionPartido
 from ..models.ligas import ClubesEnLiga, EstadoLiga, Liga, SeleccionLiga
 from ..schemas.liga_schemas import CrearLigaRequest, UnirseLigaRequest, SeleccionClubRequest
 
@@ -75,6 +75,12 @@ class InicioLigaNoAutorizadoError(Exception):
 class EstadoLigaNoPermiteInicioError(Exception):
     pass
 
+class CancelacionLigaNoAutorizadaError(Exception):
+    pass
+
+class EstadoLigaNoPermiteCancelacionError(Exception):
+    pass
+
 class EquiposInsuficientesError(Exception):
     pass
 
@@ -95,6 +101,7 @@ class FixtureNoValidoError(Exception):
     pass
 
 _ligas_en_ejecucion: set[int] = set()
+_ESTADO_CANCELACION_EN_CURSO = "CANCELANDO"
 
 def _validar_datos_liga(datos: CrearLigaRequest) -> None:
     if not datos.nombre_liga or not datos.nombre_liga.strip():
@@ -543,6 +550,103 @@ def abandonar_liga(liga_id: int, club_id: int, usuario_id: int, db: Session):
         raise DatosLigaInvalidosError("No se pudo abandonar la liga") from error
 
 
+def cancelar_liga(
+    liga_id: int,
+    usuario_id: int,
+    db: Session,
+) -> dict[str, int | list[int]]:
+    liga = db.get(Liga, liga_id)
+    if liga is None:
+        raise LigaNoEncontradaError("La liga no existe")
+
+    club_creador = db.get(Club, liga.creador_club_id)
+    if club_creador is None or club_creador.id_usuario != usuario_id:
+        raise CancelacionLigaNoAutorizadaError(
+            "Solo el creador de la liga puede cancelarla"
+        )
+
+    estados_permitidos = (
+        EstadoLiga.ABIERTA.value,
+        EstadoLiga.LLENA.value,
+    )
+    if liga.estado not in estados_permitidos:
+        raise EstadoLigaNoPermiteCancelacionError(
+            f"No se puede cancelar una liga en estado '{liga.estado}'"
+        )
+
+    club_creador_id = liga.creador_club_id
+    try:
+        # Reclamar la liga con una transición condicional. Si iniciar_liga ganó
+        # la carrera, esta actualización no modifica filas y no se borra nada.
+        reclamo = db.execute(
+            update(Liga)
+            .where(
+                Liga.id == liga_id,
+                Liga.estado.in_(estados_permitidos),
+            )
+            .values(estado=_ESTADO_CANCELACION_EN_CURSO)
+            .execution_options(synchronize_session=False)
+        )
+        if reclamo.rowcount != 1:
+            db.rollback()
+            liga_actual = db.get(Liga, liga_id)
+            if liga_actual is None:
+                raise LigaNoEncontradaError("La liga no existe")
+            raise EstadoLigaNoPermiteCancelacionError(
+                f"No se puede cancelar una liga en estado '{liga_actual.estado}'"
+            )
+
+        clubes_inscriptos = [
+            club_id
+            for (club_id,) in (
+                db.query(ClubesEnLiga.club_id)
+                .filter(ClubesEnLiga.liga_id == liga_id)
+                .order_by(ClubesEnLiga.club_id)
+                .all()
+            )
+        ]
+        db.query(SeleccionPartido).filter(
+            SeleccionPartido.partido_id.in_(
+                db.query(Partido.id).filter(Partido.liga_id == liga_id)
+            )
+        ).delete(synchronize_session=False)
+        db.query(Partido).filter(Partido.liga_id == liga_id).delete(
+            synchronize_session=False
+        )
+        db.query(EstadisticasClub).filter(
+            EstadisticasClub.liga_id == liga_id
+        ).delete(synchronize_session=False)
+        db.query(SeleccionLiga).filter(
+            SeleccionLiga.liga_id == liga_id
+        ).delete(synchronize_session=False)
+        db.query(ClubesEnLiga).filter(
+            ClubesEnLiga.liga_id == liga_id
+        ).delete(synchronize_session=False)
+        db.delete(liga)
+        db.commit()
+
+    except SQLAlchemyError as error:
+        db.rollback()
+        try:
+            liga_actual = db.get(Liga, liga_id)
+        except SQLAlchemyError:
+            liga_actual = None
+
+        if liga_actual is not None and liga_actual.estado not in estados_permitidos:
+            raise EstadoLigaNoPermiteCancelacionError(
+                f"No se puede cancelar una liga en estado '{liga_actual.estado}'"
+            ) from error
+
+        raise DatosLigaInvalidosError(
+            "No se pudo cancelar la liga"
+        ) from error
+
+    return {
+        "clubes_inscriptos": clubes_inscriptos,
+        "club_creador_id": club_creador_id,
+    }
+
+
 def cambiar_alineacion(
     liga_id: int,
     club_id: int,
@@ -606,6 +710,7 @@ def cambiar_alineacion(
     except SQLAlchemyError as error:
         db.rollback()
         raise DatosLigaInvalidosError("No se pudo actualizar la alineación") from error
+
 def iniciar_liga(
     liga_id: int,
     usuario_id: int,

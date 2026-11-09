@@ -8,7 +8,11 @@ from Src.config.security import crear_token_de_acceso
 from Src.models.club import Club
 from Src.models.comportamiento import Comportamiento
 from Src.models.jugador import Jugador
-from Src.models.ligas import ClubesEnLiga, Liga, SeleccionLiga
+from Src.models.ligas import (
+    ClubesEnLiga,
+    Liga,
+    SeleccionLiga,
+)
 from Src.models.usuario import Usuario
 
 
