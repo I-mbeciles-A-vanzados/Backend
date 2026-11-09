@@ -120,23 +120,33 @@ _ESTRUCTURAS_IMPORT = {
 }
 
 
-
 def _construir_firma_funcion_usuario(def_nodo: ast.FunctionDef) -> Signature:
+    """Construye una firma para comprobar argumentos requeridos y opcionales.
+
+    No hace falta evaluar los valores por defecto: ``Signature.bind`` solo
+    necesita saber si el parámetro tiene un valor por defecto para decidir si
+    la llamada está completa. Se usa ``None`` como valor representativo para
+    cualquier parámetro opcional; el valor real no interviene en esta
+    comprobación.
+    """
     params = []
     nodo_args = def_nodo.args
     num_defaults = len(nodo_args.defaults)
+    # Python asocia los valores por defecto posicionales con los últimos
+    # parámetros de la lista combinada (posicionales solo y posicionales normales).
     argumentos_posicionales = nodo_args.posonlyargs + nodo_args.args
     first_default_idx = len(argumentos_posicionales) - num_defaults
-    default_nodes = nodo_args.defaults
 
-    # Argumentos posicionales o por nombre
+    # Parameter.empty indica que el argumento es obligatorio. Para los
+    # parámetros con valor por defecto usamos None como marcador de opcionalidad.
     for i, arg_node in enumerate(argumentos_posicionales):
         if i < first_default_idx:
             default = Parameter.empty
         else:
-            default_node = default_nodes[i - first_default_idx]
-            default = ast.literal_eval(default_node)
+            default = None
 
+        # Mantener la distinción de Python: antes de '/' el parámetro solo
+        # puede pasarse por posición; después puede pasarse también por nombre.
         kind = (
             Parameter.POSITIONAL_ONLY
             if i < len(nodo_args.posonlyargs)
@@ -147,376 +157,27 @@ def _construir_firma_funcion_usuario(def_nodo: ast.FunctionDef) -> Signature:
             Parameter(arg_node.arg, kind, default=default)
         )
 
-    # *vararg
+    # *args acepta cero o más argumentos posicionales adicionales.
     if nodo_args.vararg:
         params.append(
             Parameter(nodo_args.vararg.arg, Parameter.VAR_POSITIONAL)
         )
 
-    # Argumentos keyword-only
+    # Los argumentos posteriores a '*' solo se pasan por nombre. En el AST,
+    # None en kw_defaults significa que no tienen valor por defecto y son requeridos.
     for i, kw_node in enumerate(nodo_args.kwonlyargs):
         kw_default = nodo_args.kw_defaults[i]
         default = (
             Parameter.empty
             if kw_default is None
-            else ast.literal_eval(kw_default)
+            else None
         )
 
         params.append(
             Parameter(kw_node.arg, Parameter.KEYWORD_ONLY, default=default)
         )
 
-    # **kwargs
-    if nodo_args.kwarg:
-        params.append(
-            Parameter(nodo_args.kwarg.arg, Parameter.VAR_KEYWORD)
-        )
-
-    return Signature(params)
-
-
-def _detectar_ciclos(grafo: Dict[str, Set[Tuple[str, int]]]) -> List[str]:
-    errores: List[str] = []
-    visitados: Set[str] = set()
-    en_pila: List[str] = []
-    ciclos_reportados: Set[str] = set()
-
-    def dfs(nodo: str):
-        visitados.add(nodo)
-        en_pila.append(nodo)
-
-        for vecino, linea in sorted(grafo.get(nodo, set())):
-            if vecino in en_pila:
-                idx = en_pila.index(vecino)
-                ciclo = en_pila[idx:] + [vecino]
-                ciclo_str = " -> ".join(ciclo)
-                if ciclo_str not in ciclos_reportados:
-                    ciclos_reportados.add(ciclo_str)
-                    if nodo == vecino:
-                        errores.append(
-                            f"No se permite recursión: la función '{nodo}' se llama a sí misma (línea {linea})"
-                        )
-                    else:
-                        errores.append(
-                            f"No se permiten llamadas recursivas cíclicas ({ciclo_str}) (línea {linea})"
-                        )
-            elif vecino not in visitados:
-                dfs(vecino)
-
-        en_pila.pop()
-
-    for func in sorted(grafo.keys()):
-        if func not in visitados:
-            dfs(func)
-
-    return errores
-
-
-class ValidadorComportamiento:
-    """
-    Centraliza la validación de módulos de comportamiento.
-    """
-
-    def validar_modulo(self, codigo: str) -> None:
-        """
-        Valida todo el módulo recibido como texto.
-
-        Lanza :class:`ErrorValidacionComportamiento` si se incumple alguna
-        regla, incluidos los bucles, comprensiones e importaciones, que no se
-        permiten para evitar ejecuciones potencialmente inseguras. Si el módulo
-        pasa todas las comprobaciones, devuelve ``None``.
-        """
-        errores: List[str] = []
-
-        # Comprobar que se hayan cargado las primitivas.
-        if not PRIMITIVAS:
-            raise ErrorValidacionComportamiento(
-                ["No se pudieron cargar las primitivas."]
-            )
-
-        # Analizar el código y construir su árbol sintáctico.
-        try:
-            arbol = ast.parse(codigo, mode="exec")
-        except SyntaxError as error:
-            raise ErrorValidacionComportamiento(
-                [f"Error de sintaxis: {error.msg} (línea {error.lineno})"]
-            ) from None
-
-        # Comprobar la estructura de instrucciones del módulo y las funciones.
-        errores_estructura, funciones_usuario = self._comprobar_estructura_modulo(arbol)
-        errores.extend(errores_estructura)
-
-        # Recorrer el árbol con el visitante que aplica las reglas sintácticas.
-        visitante = _VisitanteComportamiento(funciones_usuario)
-        visitante.visit(arbol)
-        errores.extend(visitante.errores)
-
-        # Detectar recursión o ciclos de llamadas entre funciones
-        errores.extend(_detectar_ciclos(visitante.grafo_llamadas))
-
-        # Informar todos los errores encontrados.
-        if errores:
-            raise ErrorValidacionComportamiento(errores)
-
-        return None
-
-    @staticmethod
-    def _comprobar_estructura_modulo(
-        arbol: ast.Module,
-    ) -> Tuple[List[str], Dict[str, ast.FunctionDef]]:
-        """Comprueba que todas las instrucciones de nivel superior sean funciones y que exista comportamiento."""
-        errores: List[str] = []
-        funciones_usuario: Dict[str, ast.FunctionDef] = {}
-
-        # Me dijo si hay docstring, si lo hay avanzo de posicion
-        cuerpo = arbol.body
-        posicion_inicio = 0
-        if (
-            cuerpo
-            and isinstance(cuerpo[0], ast.Expr)
-            and isinstance(cuerpo[0].value, ast.Constant)
-            and isinstance(cuerpo[0].value.value, str)
-        ):
-            posicion_inicio = 1
-
-        # Si no hay cuerpo (o sea codigo completamente vacio) o solo hay docstring, el codigo esta mal
-        # se rechaza
-        if not cuerpo or posicion_inicio >= len(cuerpo):
-            errores.append(
-                "Debe haber exactamente una función llamada `comportamiento`."
-            )
-            return errores, funciones_usuario
-
-        # Validar que todas las instrucciones de nivel superior (cuerpo del archivo) sean definiciones de funciones
-
-        for i, instruccion in enumerate(cuerpo[posicion_inicio:], start=posicion_inicio):
-            if not isinstance(instruccion, ast.FunctionDef):
-                # Encontramos error -> lo guardamos en la lista de errores
-                linea = getattr(instruccion, "lineno", "?")
-                if i == posicion_inicio:
-                    errores.append(
-                        "La definición de una función debe ser la primera instrucción "
-                        "del módulo, opcionalmente precedida por una cadena de documentación."
-                    )
-                else:
-                    errores.append(
-                        f"Solo se permiten definiciones de funciones a nivel de módulo (línea {linea})."
-                    )
-
-        # Solo las funciones de nivel superior pueden ser comportamiento o auxiliares.
-        funciones_nivel_modulo = [
-            nodo for nodo in cuerpo if isinstance(nodo, ast.FunctionDef)
-        ]
-        nombres_vistos = set()
-        for funcion in funciones_nivel_modulo:
-            if funcion.name in PRIMITIVAS:
-                errores.append(
-                    f"El nombre de función auxiliar '{funcion.name}' está reservado "
-                    f"para una primitiva (línea {funcion.lineno})."
-                )
-            if funcion.name in nombres_vistos:
-                errores.append(
-                    f"Definición duplicada de función: '{funcion.name}' (línea {funcion.lineno})"
-                )
-            else:
-                nombres_vistos.add(funcion.name)
-                funciones_usuario[funcion.name] = funcion
-
-        # Comprobar la función comportamiento
-        funciones_comportamiento = [
-            funcion
-            for funcion in funciones_nivel_modulo
-            if funcion.name == "comportamiento"
-        ]
-        if len(funciones_comportamiento) != 1:
-            errores.append(
-                "Debe haber exactamente una función llamada `comportamiento`."
-            )
-        else:
-            comp_nodo = funciones_comportamiento[0]
-            if (
-                comp_nodo.args.posonlyargs
-                or comp_nodo.args.args
-                or comp_nodo.args.vararg
-                or comp_nodo.args.kwonlyargs
-                or comp_nodo.args.kwarg
-            ):
-                errores.append(
-                    "La función `comportamiento` no debe recibir argumentos."
-                )
-
-        return errores, funciones_usuario
-
-
-# ----------------------------------------------------------------------
-# Visitante interno que aplica las reglas del árbol sintáctico.
-# ----------------------------------------------------------------------
-"""
-Valida estáticamente el código fuente de un módulo de comportamiento del bot.
-
-El módulo debe definir una única función síncrona llamada `comportamiento`
-sin argumentos obligatorios. Se permiten además definiciones de funciones
-auxiliares (síncronas).
-
-A nivel de módulo solo se permiten definiciones de funciones, opcionalmente
-precedidas por una cadena de documentación.
-
-El código se limita a las estructuras incluidas en `_NODOS_PERMITIDOS`.
-Se rechazan explícitamente los bucles (`for`, `while` y `async for`), las
-comprensiones y las importaciones (`import`, `from ... import ...`), además
-de las clases, las funciones asíncronas, las excepciones y los administradores
-de contexto.
-
-Las llamadas solo pueden dirigirse a las primitivas expuestas por
-`PRIMITIVAS` o a las funciones auxiliares definidas por el usuario.
-Se comprueba que sus argumentos coincidan en cantidad y nombre con la firma
-correspondiente; no se permite desempaquetar argumentos con `*` ni `**`.
-Se prohíben llamadas recursivas directas o mutuas para prevenir bucles infinitos.
-No se permiten alias de funciones auxiliares ni pasarlas como argumentos/valores.
-Para `min` y `max` se exige además al menos un argumento posicional.
-
-La validación comprueba la estructura y las llamadas, pero no garantiza que
-los valores de los argumentos sean válidos durante la ejecución.
-
-Si se encuentra algún problema, se lanza `ErrorValidacionComportamiento` con
-los errores detectados.
-"""
-
-import ast
-from inspect import Parameter, Signature, signature
-from typing import Dict, List, Set, Tuple
-
-from .errores_de_comportamiento import ErrorValidacionComportamiento
-from .primitivas import PRIMITIVAS
-
-
-# ---------------------------------------------------------------------------
-# Nodos del árbol sintáctico permitidos y estructuras no permitidas
-# ---------------------------------------------------------------------------
-# Lista blanca de piezas del lenguaje Python que el bot tiene permitido usar.
-# Si un nodo de código no está aquí, generic_visit lo rechazará.
-_NODOS_PERMITIDOS = {
-    # Estructuras de programa
-    ast.Module,
-    ast.FunctionDef,
-    ast.arguments,
-    ast.arg,
-    # Sentencias
-    ast.Return,
-    ast.Assign,
-    ast.AugAssign,
-    ast.AnnAssign,
-    ast.Expr,
-    ast.If,
-    ast.Pass,
-    # Expresiones
-    ast.Call,
-    ast.keyword,
-    ast.Name,
-    ast.Load,
-    ast.Store,
-    ast.Constant,
-    ast.Compare,
-    ast.BoolOp,
-    ast.BinOp,
-    ast.UnaryOp,
-    ast.Subscript,
-    ast.IfExp,
-    ast.Slice,
-    # Operadores aritméticos y binarios
-    ast.Add,
-    ast.Sub,
-    ast.Mult,
-    ast.Div,
-    ast.FloorDiv,
-    ast.Mod,
-    ast.Pow,
-    ast.BitAnd,
-    ast.BitOr,
-    ast.BitXor,
-    ast.Invert,
-    ast.LShift,
-    ast.RShift,
-    # Operadores de comparación
-    ast.Lt,
-    ast.Gt,
-    ast.LtE,
-    ast.GtE,
-    ast.Eq,
-    ast.NotEq,
-    ast.In,
-    ast.NotIn,
-    ast.Is,
-    ast.IsNot,
-    # Operadores lógicos y unarios
-    ast.And,
-    ast.Or,
-    ast.Not,
-    ast.UAdd,
-    ast.USub,
-    # Contenedores simples
-    ast.Tuple,
-    ast.List,
-    ast.Dict,
-}
-
-# Estructuras de bucle prohibidas para evitar bloqueos del servidor.
-_ESTRUCTURAS_DE_BUCLE = {
-    ast.For,
-    ast.While,
-    ast.AsyncFor,
-    ast.ListComp,
-    ast.SetComp,
-    ast.DictComp,
-    ast.GeneratorExp,
-}
-
-# Importaciones prohibidas por seguridad.
-_ESTRUCTURAS_IMPORT = {
-    ast.Import,
-    ast.ImportFrom,
-}
-
-
-def _construir_firma_funcion_usuario(def_nodo: ast.FunctionDef) -> Signature:
-    """
-    Lee la definición AST de una función creada por el usuario (sus parámetros)
-    y construye un objeto Signature estándar de Python.
-    Esto permite validar llamadas con 'sig.bind(...)' como si fuera una función real.
-    """
-    params = []
-    nodo_args = def_nodo.args
-    num_defaults = len(nodo_args.defaults)
-    argumentos_posicionales = nodo_args.posonlyargs + nodo_args.args
-    first_default_idx = len(argumentos_posicionales) - num_defaults
-
-    # Procesar parámetros posicionales y parámetros por clave
-    for i, arg_node in enumerate(argumentos_posicionales):
-        default = Parameter.empty if i < first_default_idx else None
-        kind = (
-            Parameter.POSITIONAL_ONLY
-            if i < len(nodo_args.posonlyargs)
-            else Parameter.POSITIONAL_OR_KEYWORD
-        )
-        params.append(
-            Parameter(arg_node.arg, kind, default=default)
-        )
-
-    # Procesar *args si existiera
-    if nodo_args.vararg:
-        params.append(
-            Parameter(nodo_args.vararg.arg, Parameter.VAR_POSITIONAL)
-        )
-
-    # Procesar argumentos exclusivos por nombre (keyword-only)
-    for i, kw_node in enumerate(nodo_args.kwonlyargs):
-        kw_default = nodo_args.kw_defaults[i]
-        default = Parameter.empty if kw_default is None else None
-        params.append(
-            Parameter(kw_node.arg, Parameter.KEYWORD_ONLY, default=default)
-        )
-
-    # Procesar **kwargs si existiera
+    # **kwargs acepta nombres adicionales que no aparecen en los parámetros declarados.
     if nodo_args.kwarg:
         params.append(
             Parameter(nodo_args.kwarg.arg, Parameter.VAR_KEYWORD)
