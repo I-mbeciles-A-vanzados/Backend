@@ -4,7 +4,7 @@ from unittest.mock import MagicMock
 import pytest
 from sqlalchemy.exc import SQLAlchemyError
 
-from Src.models.ligas import ClubesEnLiga, EstadisticasClub, SeleccionLiga
+from Src.models.ligas import ClubesEnLiga, EstadisticasClub, Liga, SeleccionLiga
 from Src.models.partido import Partido, SeleccionPartido
 from Src.services.liga_services import (
     CancelacionLigaNoAutorizadaError,
@@ -25,6 +25,7 @@ def test_cancelar_liga_elimina_la_liga_y_devuelve_clubes_inscriptos(estado):
     )
     creador = SimpleNamespace(id=10, id_usuario=1)
     db.get.side_effect = [liga, creador]
+    db.execute.return_value.rowcount = 1
     db.query.return_value.filter.return_value.order_by.return_value.all.return_value = [
         (10,),
         (20,),
@@ -93,11 +94,42 @@ def test_cancelar_liga_rechaza_estados_no_permitidos(estado):
     db.commit.assert_not_called()
 
 
+def test_cancelar_liga_no_borra_si_iniciar_gano_la_carrera():
+    db = MagicMock()
+    liga = SimpleNamespace(id=7, estado="ABIERTA", creador_club_id=10)
+    creador = SimpleNamespace(id=10, id_usuario=1)
+    db.get.side_effect = [liga, creador, liga]
+
+    def iniciar_antes_del_reclamo(statement):
+        # Simula que iniciar_liga cambió el estado tras la lectura inicial.
+        liga.estado = "INICIADA"
+        return SimpleNamespace(rowcount=0)
+
+    db.execute.side_effect = iniciar_antes_del_reclamo
+
+    with pytest.raises(
+        EstadoLigaNoPermiteCancelacionError,
+        match="INICIADA",
+    ):
+        cancelar_liga(7, 1, db)
+
+    statement = db.execute.call_args.args[0]
+    assert statement.table.name == Liga.__tablename__
+    assert "ligas.estado IN" in str(statement)
+    assert statement.compile().params["estado"] == "CANCELANDO"
+    assert tuple(statement.compile().params["estado_1"]) == ("ABIERTA", "LLENA")
+    db.rollback.assert_called_once_with()
+    db.query.assert_not_called()
+    db.delete.assert_not_called()
+    db.commit.assert_not_called()
+
+
 def test_cancelar_liga_hace_rollback_si_falla_el_commit():
     db = MagicMock()
     liga = SimpleNamespace(id=7, estado="ABIERTA", creador_club_id=10)
     creador = SimpleNamespace(id=10, id_usuario=1)
-    db.get.side_effect = [liga, creador]
+    db.get.side_effect = [liga, creador, liga]
+    db.execute.return_value.rowcount = 1
     db.query.return_value.filter.return_value.order_by.return_value.all.return_value = [
         (10,),
     ]
