@@ -286,3 +286,39 @@ def test_obtener_fixture_incluye_nombre_y_avatar_de_cada_club(db):
                 nombre, avatar = esperados[partido[f"club_{lado}_id"]]
                 assert partido[f"club_{lado}_nombre"] == nombre
                 assert partido[f"club_{lado}_avatar"] == avatar
+
+def test_clasificacion_inicial_no_necesita_fixture_ni_estadisticas(db):
+    from Src.models.ligas import EstadisticasClub
+    from Src.services.liga_services import (
+        obtener_clasificacion_inicial, _obtener_clasificacion,
+    )
+
+    liga, clubes = crear_liga_con_clubes(db, 3)
+    clubes[0].avatar = "primero.png"
+    clubes[1].avatar = None
+    db.commit()
+    # Otro club que no está inscripto no debe aparecer en la tabla.
+    db.add(Club(nombre_club="No inscripto", id_usuario=99))
+    db.commit()
+
+    tabla = obtener_clasificacion_inicial(db, liga.id)
+
+    assert len(tabla) == 3
+    assert [fila["club_id"] for fila in tabla] == [club.id for club in clubes]
+    assert [fila["posicion"] for fila in tabla] == [1, 2, 3]
+    assert tabla[0]["nombre"] == clubes[0].nombre_club
+    assert tabla[0]["avatar"] == "primero.png"
+    assert tabla[1]["avatar"] is None
+    for fila in tabla:
+        assert fila["puntos"] == 0
+        assert fila["partidos_jugados"] == 0
+        assert fila["victorias"] == fila["empates"] == fila["derrotas"] == 0
+        assert fila["goles_a_favor"] == fila["goles_en_contra"] == fila["diferencia_gol"] == 0
+    assert db.query(Partido).filter_by(liga_id=liga.id).count() == 0
+    assert db.query(EstadisticasClub).filter_by(liga_id=liga.id).count() == 0
+
+    # cuando se creen las estadísticas, la tabla debe conservar el formato.
+    for club in clubes:
+        db.add(EstadisticasClub(liga_id=liga.id, club_id=club.id))
+    db.flush()
+    assert _obtener_clasificacion(db, liga.id) == tabla

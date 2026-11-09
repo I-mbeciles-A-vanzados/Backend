@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from Src.models.club import Club
 from Src.models.ligas import Liga
 
-from ..config.bd import get_db
+from ..config.bd import get_db, SessionLocal
 from ..config.security import obtener_id_usuario_actual
 from ..schemas.liga_schemas import (
     ClubesLigaResponse,
@@ -47,6 +47,7 @@ from ..services.liga_services import (
     InicioLigaNoAutorizadoError,
     iniciar_liga,
     generar_fixture_tras_inicio,
+    obtener_clasificacion_inicial,
 )
 
 from ..ws.websocket_manager import websocket_manager
@@ -132,6 +133,7 @@ async def obtener_ligas_disponibles(usuario_id: int = Depends(obtener_id_usuario
             "contrasena": liga.contrasena,
             "creador_id": liga.creador_club_id,
             "estado": liga.estado,
+            "campeon_club_id": liga.campeon_club_id,
         }
         for liga in ligas
     ]
@@ -178,6 +180,13 @@ async def abandonar_liga_endpoint(liga_id: int, club_id: int, usuario_id: int = 
         raise HTTPException(status_code=409, detail=str(error))
     except DatosLigaInvalidosError as error:
         raise HTTPException(status_code=400, detail=str(error))
+
+    mensaje = {
+        "evento": "club_abandono",
+        "club_abandono_id": club_id,
+    }
+
+    await websocket_manager.broadcast_a_liga(liga_id, mensaje)
 
     return {'message': 'Abandonaste la liga exitosamente'}
 
@@ -253,9 +262,24 @@ async def iniciar_liga_endpoint(
 
 async def notificar_inicio_liga(liga_id: int) -> None:
     try:
+        with SessionLocal() as db:
+            clasificacion = obtener_clasificacion_inicial(db, liga_id)
+        mensaje = {
+            "evento": "liga_iniciada",
+            "liga_id": liga_id,
+            "clasificacion": clasificacion,
+        }
+    except Exception:
+        logger.exception(
+            "No se pudo preparar la clasificación inicial de la liga %s",
+            liga_id,
+        )
+        return
+
+    try:
         await websocket_manager.broadcast_a_liga(
             liga_id,
-            {"evento": "liga_iniciada"},
+            mensaje,
         )
     except Exception:
         logger.exception(
@@ -264,12 +288,7 @@ async def notificar_inicio_liga(liga_id: int) -> None:
         )
 
     try:
-        await websocket_manager.broadcast(
-            {
-                "evento": "liga_iniciada",
-                "liga_id": liga_id,
-            }
-        )
+        await websocket_manager.broadcast(mensaje)
     except Exception:
         logger.exception(
             "No se pudo actualizar el listado para la liga %s",

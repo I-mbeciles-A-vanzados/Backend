@@ -60,10 +60,13 @@ class DirectorDelPartido:
         total_ticks_partido: int,
         posicion_pelota_saque,
         posiciones_jugadores_saque: Mapping[int, object],
+        al_finalizar=None,
         selecciones_por_jugador: Mapping[int, int] | None = None,
         guardar_cambios=None,
         actualizar_estado_partido: Callable[[str], None] | None = None,
         ejecucion_continua: bool = False,
+        tipo_partido: str = "AMISTOSO",
+        liga_id: int | None = None,
     ):
         """
         posicion_pelota_saque:
@@ -109,12 +112,15 @@ class DirectorDelPartido:
                 f"{sorted(titulares_sin_comportamiento)}"
             )
 
+        self._tipo_partido = tipo_partido
+        self._liga_id = liga_id
         self._estado = estado
         self._cerebro = cerebro
         self._motor = motor
         self._total_ticks_partido = total_ticks_partido
         self._saque_pelota = posicion_pelota_saque
         self._saque_jugadores = dict(posiciones_jugadores_saque)
+        self._al_finalizar = al_finalizar
         self._selecciones_por_jugador = dict(selecciones_por_jugador or {
             jugador.id_jugador: jugador.id_jugador
             for equipo in estado.equipos
@@ -143,6 +149,10 @@ class DirectorDelPartido:
         """Devuelve el estado del partido en ejecución."""
         return self._estado
 
+    @property
+    def finalizado(self) -> bool:
+        """Devuelve True si el partido ya terminó, False si todavía está en curso."""
+        return self._finalizado
     # ------------------------------------------------------------------
     # API pública
     # ------------------------------------------------------------------
@@ -153,12 +163,14 @@ class DirectorDelPartido:
         try:
             await self._jugar()
         finally:
-            eliminar_partido_activo(self._estado.partido_id)
-            if self._actualizar_estado_partido is not None:
-                estado_final = (
-                    "FINALIZADO" if self._finalizado else "ERROR"
-                )
-                self._actualizar_estado_partido(estado_final)
+            try:
+                if self._actualizar_estado_partido is not None:
+                    estado_final = (
+                        "FINALIZADO" if self._finalizado else "ERROR"
+                    )
+                    self._actualizar_estado_partido(estado_final)
+            finally:
+                eliminar_partido_activo(self._estado.partido_id)
 
     def solicitar_cambio_jugadores(
         self,
@@ -306,6 +318,7 @@ class DirectorDelPartido:
 
         # 5. PUBLICAR EL NUEVO ESTADO.
         mensaje_tick = crear_mensaje_tick(estado)
+        mensaje_tick["tiempo_transcurrido"] = estado.tick_actual * DURACION_TICK_SEGUNDOS
 
         await websocket_manager.broadcast_a_partido(
             estado.partido_id,
@@ -394,11 +407,21 @@ class DirectorDelPartido:
                         )
                         return
 
+        equipo_creador, equipo_invitado = self._estado.equipos
+        resultado = {
+            "goles_club_creador": equipo_creador.goles,
+            "goles_club_invitado": equipo_invitado.goles,
+        }
+        if self._al_finalizar is not None:
+            self._al_finalizar(resultado)
+
         self._finalizado = True
 
         # 4. Notificar la finalización del partido.
         mensaje_finalizacion = (
-            crear_mensaje_partido_finalizado(self._estado)
+            crear_mensaje_partido_finalizado(
+                self._estado, tipo=self._tipo_partido, liga_id=self._liga_id,
+            )
         )
 
         await websocket_manager.broadcast_a_partido(

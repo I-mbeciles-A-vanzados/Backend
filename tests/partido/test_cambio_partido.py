@@ -207,8 +207,14 @@ def entorno(monkeypatch):
         engine.dispose()
 
 
-def test_solicitud_queda_en_memoria_sin_aplicar(entorno):
+@pytest.mark.parametrize("tipo,estado", [("AMISTOSO", "INICIADO"), ("LIGA", "JUGANDO")])
+def test_solicitud_queda_en_memoria_sin_aplicar(entorno, tipo, estado):
     cliente, sesiones = entorno
+    with sesiones() as db:
+        partido = db.get(Partido, 100)
+        partido.tipo = tipo
+        partido.estado = estado
+        db.commit()
 
     respuesta = cliente.put(
         "/partidos/100/cambio",
@@ -450,3 +456,24 @@ def test_persiste_el_comportamiento_actual_al_aplicar_la_sustitucion(entorno):
         assert db.get(SeleccionPartido, 456).id_comportamiento == 88
         assert db.get(SeleccionPartido, 123).id_comportamiento is None
     assert director._estado.equipos[0].jugador(2).comportamiento_cargado is nuevo
+
+@pytest.mark.parametrize("estado", ["PENDIENTE", "FINALIZADO"])
+def test_rechaza_cambio_fuera_de_juego_aunque_exista_director(entorno, estado):
+    cliente, sesiones = entorno
+    with sesiones() as db:
+        db.get(Partido, 100).estado = estado
+        db.commit()
+    respuesta = cliente.put("/partidos/100/cambio", json={"titular": 123, "suplente": 456})
+    assert respuesta.status_code == 400
+    assert respuesta.json() == {"detail": "El partido no está en juego"}
+
+
+def test_liga_jugando_sin_director_no_acepta_cambios(entorno):
+    cliente, sesiones = entorno
+    with sesiones() as db:
+        db.get(Partido, 100).estado = "JUGANDO"
+        db.commit()
+    eliminar(100)
+    respuesta = cliente.put("/partidos/100/cambio", json={"titular": 123, "suplente": 456})
+    assert respuesta.status_code == 400
+    assert respuesta.json() == {"detail": "El partido no está activo"}

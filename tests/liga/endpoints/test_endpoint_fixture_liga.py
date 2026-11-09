@@ -52,7 +52,7 @@ def crear_liga(cantidad_clubes=4, estado="INICIADA"):
 
         liga = Liga(
             nombre_liga="Liga de prueba",
-            duracion_partido=90,
+            duracion_partido=5,
             min_equipos=2,
             max_equipos=8,
             privada=False,
