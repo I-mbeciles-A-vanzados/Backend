@@ -28,7 +28,7 @@ from ..services.comportamiento_service import (
 
 from ..services.preview_service import (
     AccesoComportamientoDenegadoError,
-    ComportamientoNoExisteError,
+    ComportamientoNoExisteError as ComportamientoNoExisteEnPruebaError,
     iniciar_prueba_comportamiento,
 )
 from ..partido.cerebro.comportamiento.cargador import ErrorDeCargaDeComportamiento
@@ -145,7 +145,7 @@ async def crear_prueba_comportamiento_endpoint(
         prueba_id, director = iniciar_prueba_comportamiento(
             comportamiento_id, usuario_id, db,
         )
-    except ComportamientoNoExisteError as error:
+    except ComportamientoNoExisteEnPruebaError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except AccesoComportamientoDenegadoError as error:
         raise HTTPException(status_code=403, detail=str(error)) from error
