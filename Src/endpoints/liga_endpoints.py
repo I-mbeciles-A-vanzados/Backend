@@ -45,8 +45,11 @@ from ..services.liga_services import (
     LigaNoAbandobaleError,
     EquiposInsuficientesError,
     EstadoLigaNoPermiteInicioError,
+    CancelacionLigaNoAutorizadaError,
+    EstadoLigaNoPermiteCancelacionError,
     InicioLigaNoAutorizadoError,
     iniciar_liga,
+    cancelar_liga,
     generar_fixture_tras_inicio,
     obtener_clasificacion_inicial,
 )
@@ -221,6 +224,64 @@ async def notificar_inscripcion_liga_actualizada(club_id: int, liga_id: int) -> 
             club_id,
             liga_id,
         )
+
+
+@router.post("/ligas/{liga_id}/cancelar", status_code=200)
+async def cancelar_liga_endpoint(
+    liga_id: int,
+    usuario_id: int = Depends(obtener_id_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    try:
+        resultado_cancelacion = cancelar_liga(liga_id, usuario_id, db)
+    except LigaNoEncontradaError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except CancelacionLigaNoAutorizadaError as error:
+        raise HTTPException(status_code=403, detail=str(error)) from error
+    except EstadoLigaNoPermiteCancelacionError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except DatosLigaInvalidosError as error:
+        logger.exception("No se pudo cancelar la liga %s", liga_id)
+        raise HTTPException(status_code=500, detail=str(error)) from error
+
+    mensaje_liga_cancelada = {
+        "event": "liga_cancelada",
+        "liga_id": liga_id,
+    }
+    mensaje_retiro = {
+        "evento": "liga.cancelada",
+        "liga_id": liga_id,
+        "mensaje": "La liga fue cancelada por su creador y tu club fue retirado.",
+    }
+    try:
+        await websocket_manager.broadcast_a_liga(liga_id, mensaje_liga_cancelada)
+    except Exception:
+        logger.warning(
+            "No se pudo notificar la cancelación de la liga %s por su canal WebSocket",
+            liga_id,
+            exc_info=True,
+        )
+
+    for club_id in resultado_cancelacion["clubes_inscriptos"]:
+        mensajes = [mensaje_liga_cancelada]
+        if club_id != resultado_cancelacion["club_creador_id"]:
+            mensajes.insert(0, mensaje_retiro)
+        for mensaje in mensajes:
+            try:
+                await websocket_manager.broadcast_a_club(club_id, mensaje)
+            except Exception:
+                logger.warning(
+                    "No se pudo notificar la cancelación de la liga %s al club %s",
+                    liga_id,
+                    club_id,
+                    exc_info=True,
+                )
+
+    return {
+        "liga_id": liga_id,
+        "estado": "CANCELADA",
+    }
+
 
 @router.put('/liga/{liga_id}/{club_id}/alineacion', status_code=204)
 async def cambiar_alineacion_endpoint(

@@ -56,11 +56,6 @@ def test_acepta_docstring_antes_de_comportamiento(validador):
             "ClassDef",
         ),
         (
-            "def comportamiento():\n    pass\n"
-            "def auxiliar():\n    pass\n",
-            "Definicion de funcion no permitida",
-        ),
-        (
             "def comportamiento():\n    funcion_inexistente()\n",
             "Llamada no permitida",
         ),
@@ -101,7 +96,6 @@ def test_acepta_docstring_antes_de_comportamiento(validador):
         "otra-instruccion-antes",
         "import-no-permitido",
         "clase-no-permitida",
-        "otra-funcion",
         "primitiva-inexistente",
         "faltan-argumentos",
         "sobran-argumentos",
@@ -192,3 +186,209 @@ def test_acepta_acceso_a_coordenadas_con_subindice(validador):
     # Si ast.Subscript fue agregado correctamente a _NODOS_PERMITIDOS,
     # la validación debe pasar sin levantar excepciones.
     assert validador.validar_modulo(codigo) is None
+
+
+def test_acepta_sintaxis_flexible_sin_bucles(validador):
+    codigo = (
+        "def comportamiento():\n"
+        "    posicion = obtener_mi_posicion()\n"
+        "    x = posicion[0] // 2\n"
+        '    direccion = "adelante" if x in (1, 2) else ("atras" if x is not None else "quieto")\n'
+        "    coordenadas = posicion[:2]\n"
+        "    if x is None or x is not None:\n"
+        "        pass\n"
+    )
+
+    assert validador.validar_modulo(codigo) is None
+
+
+def test_acepta_funciones_auxiliares_antes_y_despues_de_comportamiento(validador):
+    codigo = (
+        "def calcular(valor, /, incremento=1):\n"
+        "    return valor + incremento\n"
+        "\n"
+        "def comportamiento():\n"
+        "    resultado = calcular(2, incremento=3)\n"
+        "\n"
+        "def direccion():\n"
+        '    return "adelante"\n'
+    )
+
+    assert validador.validar_modulo(codigo) is None
+
+
+@pytest.mark.parametrize(
+    "codigo",
+    [
+        (
+            "def velocidad():\n"
+            "    return 10\n"
+            "def comportamiento():\n"
+            "    velocidad = 40\n"
+            "    moverse_hacia('adelante', velocidad)\n"
+        ),
+        (
+            "def velocidad():\n"
+            "    return 10\n"
+            "def usar(velocidad):\n"
+            "    return velocidad\n"
+            "def comportamiento():\n"
+            "    moverse_hacia('adelante', usar(40))\n"
+        ),
+    ],
+    ids=["variable-local", "parametro"],
+)
+def test_acepta_variables_locales_con_nombre_de_helper(validador, codigo):
+    assert validador.validar_modulo(codigo) is None
+
+
+def test_no_confunde_el_ambito_de_dos_funciones(validador):
+    codigo = (
+        "def velocidad():\n"
+        "    return 10\n"
+        "def usar(velocidad):\n"
+        "    return velocidad\n"
+        "def comportamiento():\n"
+        "    moverse_hacia('adelante', velocidad)\n"
+    )
+
+    with pytest.raises(
+        ErrorValidacionComportamiento,
+        match="pasar funciones auxiliares como valores",
+    ):
+        validador.validar_modulo(codigo)
+
+
+@pytest.mark.parametrize(
+    "cuerpo",
+    [
+        "aceptar(auxiliar)",
+        "variable = auxiliar\naceptar(variable)",
+    ],
+    ids=["funcion-directa", "alias-de-funcion"],
+)
+def test_rechaza_pasar_funciones_auxiliares_como_argumentos(validador, cuerpo):
+    cuerpo_indentado = "\n".join(f"    {linea}" for linea in cuerpo.splitlines())
+    codigo = (
+        "def auxiliar():\n"
+        "    pass\n"
+        "def aceptar(callback):\n"
+        "    pass\n"
+        "def comportamiento():\n"
+        f"{cuerpo_indentado}\n"
+    )
+
+    with pytest.raises(ErrorValidacionComportamiento, match="pasar funciones auxiliares"):
+        validador.validar_modulo(codigo)
+
+
+@pytest.mark.parametrize(
+    "llamada",
+    [
+        "calcular(valor=2)",
+        "calcular()",
+        "calcular(2, desconocido=3)",
+    ],
+    ids=["posicional-only-por-nombre", "argumento-requerido-ausente", "nombre-invalido"],
+)
+def test_rechaza_llamadas_a_auxiliares_con_argumentos_incompatibles(
+    validador, llamada
+):
+    codigo = (
+        "def calcular(valor, /):\n"
+        "    return valor\n"
+        "def comportamiento():\n"
+        f"    {llamada}\n"
+    )
+
+    with pytest.raises(
+        ErrorValidacionComportamiento,
+        match="no coincide con sus argumentos requeridos",
+    ):
+        validador.validar_modulo(codigo)
+
+
+@pytest.mark.parametrize(
+    "funciones",
+    [
+        (
+            "def auxiliar():\n"
+            "    auxiliar()\n"
+        ),
+        (
+            "def auxiliar():\n"
+            "    otra()\n"
+            "def otra():\n"
+            "    auxiliar()\n"
+        ),
+    ],
+    ids=["recursion-directa", "recursion-mutua"],
+)
+def test_rechaza_recursion_en_funciones_auxiliares(validador, funciones):
+    codigo = f"def comportamiento():\n    auxiliar()\n{funciones}"
+
+    with pytest.raises(ErrorValidacionComportamiento, match="recurs"):
+        validador.validar_modulo(codigo)
+
+
+@pytest.mark.parametrize(
+    "funciones",
+    [
+        (
+            "def abs(valor):\n"
+            "    return abs(valor)\n"
+            "def comportamiento():\n"
+            "    abs(1)\n"
+        ),
+        (
+            "def moverse_hacia(direccion, speed):\n"
+            "    moverse_hacia(direccion, speed)\n"
+            "def comportamiento():\n"
+            '    moverse_hacia("adelante", 50)\n'
+        ),
+    ],
+    ids=["primitiva-builtin", "operacion-permitida"],
+)
+def test_rechaza_auxiliares_con_nombres_de_primitivas(validador, funciones):
+    with pytest.raises(
+        ErrorValidacionComportamiento, match="reservado para una primitiva"
+    ):
+        validador.validar_modulo(funciones)
+
+
+def test_rechaza_funciones_auxiliares_anidadas(validador):
+    codigo = (
+        "def comportamiento():\n"
+        "    def auxiliar():\n"
+        "        pass\n"
+        "    auxiliar()\n"
+    )
+
+    with pytest.raises(
+        ErrorValidacionComportamiento,
+        match="deben definirse a nivel de módulo",
+    ):
+        validador.validar_modulo(codigo)
+
+
+@pytest.mark.parametrize(
+    ("cuerpo", "mensaje"),
+    [
+        ("from math import floor", "Importación no permitida"),
+        ("try:\n        pass\n    except Exception:\n        pass", "Try"),
+        ("with contexto:\n        pass", "With"),
+        ("global estado", "Global"),
+        (
+            "estado = 1\n"
+            "    def auxiliar():\n"
+            "        nonlocal estado",
+            "Nonlocal",
+        ),
+    ],
+    ids=["from-import", "try-except", "with", "global", "nonlocal"],
+)
+def test_rechaza_estructuras_no_permitidas(validador, cuerpo, mensaje):
+    codigo = f"def comportamiento():\n    {cuerpo}\n"
+
+    with pytest.raises(ErrorValidacionComportamiento, match=mensaje):
+        validador.validar_modulo(codigo)
