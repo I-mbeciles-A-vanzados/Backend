@@ -33,7 +33,7 @@ def _headers_con_token(usuario_id: int) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def test_endpoint_emite_eventos_de_retiro_y_actualizacion_de_lista():
+def test_endpoint_emite_eventos_por_los_canales_de_club_y_de_liga():
     resultado = {
         "clubes_inscriptos": [10, 20],
         "club_creador_id": 10,
@@ -44,12 +44,20 @@ def test_endpoint_emite_eventos_de_retiro_y_actualizacion_de_lista():
             "Src.endpoints.liga_endpoints.websocket_manager.broadcast_a_club",
             new_callable=AsyncMock,
         ) as broadcast_mock,
+        patch(
+            "Src.endpoints.liga_endpoints.websocket_manager.broadcast_a_liga",
+            new_callable=AsyncMock,
+        ) as broadcast_liga_mock,
     ):
         respuesta = asyncio.run(
             cancelar_liga_endpoint(7, usuario_id=1, db=MagicMock())
         )
 
     assert respuesta == {"liga_id": 7, "estado": "CANCELADA"}
+    broadcast_liga_mock.assert_awaited_once_with(
+        7,
+        {"event": "liga_cancelada", "liga_id": 7},
+    )
     broadcast_mock.assert_has_awaits(
         [
             call(10, {"event": "liga_cancelada", "liga_id": 7}),

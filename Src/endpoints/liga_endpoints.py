@@ -204,7 +204,7 @@ async def cancelar_liga_endpoint(
         logger.exception("No se pudo cancelar la liga %s", liga_id)
         raise HTTPException(status_code=500, detail=str(error)) from error
 
-    mensaje_actualizar_lista = {
+    mensaje_liga_cancelada = {
         "event": "liga_cancelada",
         "liga_id": liga_id,
     }
@@ -213,8 +213,17 @@ async def cancelar_liga_endpoint(
         "liga_id": liga_id,
         "mensaje": "La liga fue cancelada por su creador y tu club fue retirado.",
     }
+    try:
+        await websocket_manager.broadcast_a_liga(liga_id, mensaje_liga_cancelada)
+    except Exception:
+        logger.warning(
+            "No se pudo notificar la cancelación de la liga %s por su canal WebSocket",
+            liga_id,
+            exc_info=True,
+        )
+
     for club_id in resultado_cancelacion["clubes_inscriptos"]:
-        mensajes = [mensaje_actualizar_lista]
+        mensajes = [mensaje_liga_cancelada]
         if club_id != resultado_cancelacion["club_creador_id"]:
             mensajes.insert(0, mensaje_retiro)
         for mensaje in mensajes:
