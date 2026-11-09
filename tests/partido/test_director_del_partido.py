@@ -185,6 +185,50 @@ def test_fallo_de_partido_persiste_error_y_limpia_el_registro(
     assert obtener(estado_partido.partido_id) is None
 
 
+def test_jugar_persiste_finalizacion_antes_de_limpiar_partido_activo(
+    estado_partido,
+    monkeypatch,
+):
+    enviar = AsyncMock()
+    monkeypatch.setattr(
+        websocket_manager,
+        "broadcast_a_partido",
+        enviar,
+    )
+    finalizar = MagicMock()
+    actualizar_estado = MagicMock()
+    director = DirectorDelPartido(
+        estado=estado_partido,
+        cerebro=CerebroQuieto(),
+        motor=MotorDeEventos(),
+        total_ticks_partido=0,
+        posicion_pelota_saque=estado_partido.posicion_pelota,
+        posiciones_jugadores_saque={
+            jugador.id_jugador: jugador.posicion_tick
+            for equipo in estado_partido.equipos
+            for jugador in equipo.titulares
+        },
+        al_finalizar=finalizar,
+        actualizar_estado_partido=actualizar_estado,
+    )
+
+    asyncio.run(director.jugar())
+
+    finalizar.assert_called_once_with({
+        "goles_club_creador": 0,
+        "goles_club_invitado": 0,
+    })
+    actualizar_estado.assert_called_once_with("FINALIZADO")
+    assert obtener(estado_partido.partido_id) is None
+    assert nombres_eventos(enviar) == [
+        "inicio_partido",
+        "entretiempo",
+        "entretiempo",
+        "entretiempo",
+        "partido_finalizado",
+    ]
+
+
 def test_ejecutar_tick_decide_por_titular_y_publica_sin_gol(
     estado_partido,
     monkeypatch,

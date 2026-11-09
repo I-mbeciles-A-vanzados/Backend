@@ -163,12 +163,14 @@ class DirectorDelPartido:
         try:
             await self._jugar()
         finally:
-            eliminar_partido_activo(self._estado.partido_id)
-            if self._actualizar_estado_partido is not None:
-                estado_final = (
-                    "FINALIZADO" if self._finalizado else "ERROR"
-                )
-                self._actualizar_estado_partido(estado_final)
+            try:
+                if self._actualizar_estado_partido is not None:
+                    estado_final = (
+                        "FINALIZADO" if self._finalizado else "ERROR"
+                    )
+                    self._actualizar_estado_partido(estado_final)
+            finally:
+                eliminar_partido_activo(self._estado.partido_id)
 
     def solicitar_cambio_jugadores(
         self,
