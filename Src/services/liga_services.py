@@ -18,6 +18,9 @@ from ..models.ligas import ClubesEnLiga, EstadoLiga, Liga, SeleccionLiga
 from ..schemas.liga_schemas import CrearLigaRequest, UnirseLigaRequest, SeleccionClubRequest
 
 logger = logging.getLogger(__name__)
+
+DURACION_PAUSA_ENTRE_FECHAS_SEGUNDOS = 10
+
 class DatosLigaInvalidosError(Exception):
     pass
 
@@ -1134,6 +1137,19 @@ async def ejecutar_liga(liga_id: int) -> None:
                         error,
                     )
                 return
+
+            # La siguiente fecha sigue pendiente durante toda la pausa.
+            # Sin partidos pendientes, el cierre de la liga es inmediato.
+            with SessionLocal() as db:
+                hay_siguiente_fecha = (
+                    db.query(Partido.id)
+                    .filter_by(liga_id=liga_id, estado="PENDIENTE")
+                    .first()
+                    is not None
+                )
+
+            if hay_siguiente_fecha:
+                await asyncio.sleep(DURACION_PAUSA_ENTRE_FECHAS_SEGUNDOS)
 
     except Exception:
         logger.exception(

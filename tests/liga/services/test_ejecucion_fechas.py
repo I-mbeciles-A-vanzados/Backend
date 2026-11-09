@@ -33,6 +33,7 @@ def torneo(tmp_path, monkeypatch):
     Base.metadata.create_all(engine)
     sesiones = sessionmaker(bind=engine, autoflush=False)
     monkeypatch.setattr(liga_services, "SessionLocal", sesiones)
+    monkeypatch.setattr(liga_services, "DURACION_PAUSA_ENTRE_FECHAS_SEGUNDOS", 0)
     monkeypatch.setattr(partido_service, "SessionLocal", sesiones)
     monkeypatch.setattr(
         partido_service, "cargar_comportamiento",
@@ -283,3 +284,36 @@ def test_partidos_de_fecha_usan_los_minutos_configurados(torneo):
     assert all(director._total_ticks_partido == 1200 for director in paso["directores"])
     assert all(director._tipo_partido == "LIGA" for director in paso["directores"])
     assert all(director._liga_id == liga_id for director in paso["directores"])
+
+
+@pytest.mark.parametrize("cantidad", [3, 4])
+def test_pausa_diez_segundos_solo_entre_fechas(torneo, monkeypatch, cantidad):
+    sesiones, avisos = torneo
+    liga_id = crear_liga(sesiones, cantidad)
+    monkeypatch.setattr(liga_services, "DURACION_PAUSA_ENTRE_FECHAS_SEGUNDOS", 10)
+    dormir_original = asyncio.sleep
+    pausas = []
+
+    async def dormir(segundos):
+        if segundos == 10:
+            with sesiones() as db:
+                partidos = db.query(Partido).filter_by(liga_id=liga_id).all()
+                pausas.append({
+                    "finalizadas": sorted({p.numero_fecha for p in partidos if p.estado == "FINALIZADO"}),
+                    "pendientes": sorted({p.numero_fecha for p in partidos if p.estado == "PENDIENTE"}),
+                    "jugando": [p.id for p in partidos if p.estado == "JUGANDO"],
+                    "avisos_inicio": len(mensajes(avisos, "inicio_fecha")),
+                    "estado_liga": db.get(Liga, liga_id).estado,
+                })
+        await dormir_original(0)
+
+    monkeypatch.setattr(liga_services.asyncio, "sleep", dormir)
+    asyncio.run(liga_services.ejecutar_liga(liga_id))
+
+    assert pausas == [
+        {"finalizadas": [1], "pendientes": [2, 3], "jugando": [],
+         "avisos_inicio": 1, "estado_liga": "INICIADA"},
+        {"finalizadas": [1, 2], "pendientes": [3], "jugando": [],
+         "avisos_inicio": 2, "estado_liga": "INICIADA"},
+    ]
+    assert len(mensajes(avisos, "liga_finalizada")) == 1
