@@ -104,7 +104,7 @@ def preparar_club_con_seleccion(usuario_id=1):
 def datos_liga(club_id, ids_jugadores, comportamiento_id):
     return {
         "nombre_liga": "Liga Apertura",
-        "duracion_partido": 90,
+        "duracion_partido": 5,
         "min_equipos": 3,
         "max_equipos": 8,
         "privada": False,
@@ -307,7 +307,7 @@ def test_crear_liga_sin_seleccion_devuelve_422(cliente):
         "/Ligas",
         json={
             "nombre_liga": "Liga Apertura",
-            "duracion_partido": 90,
+            "duracion_partido": 5,
             "min_equipos": 3,
             "max_equipos": 8,
             "club_id": club_id,
@@ -647,10 +647,73 @@ def test_get_ligas_devuelve_ligas_existentes(cliente):
     ligas = respuesta.json()
     assert len(ligas) == 1
     assert ligas[0]["nombre_liga"] == "Liga Apertura"
-    assert ligas[0]["duracion_partido"] == 90
+    assert ligas[0]["duracion_partido"] == 5
     assert ligas[0]["min_equipos"] == 3
     assert ligas[0]["max_equipos"] == 8
     assert ligas[0]["es_privada"] is False
     assert ligas[0]["contrasena"] is None
     assert ligas[0]["creador_id"] == club_id
     assert ligas[0]["estado"] == "ABIERTA"
+    assert ligas[0]["campeon_club_id"] is None
+
+
+@pytest.mark.parametrize("con_campeon", [False, True])
+def test_get_ligas_devuelve_campeon_guardado_en_bd(cliente, con_campeon):
+    club_id, ids_jugadores, comportamiento_id = preparar_club_con_seleccion()
+    respuesta = cliente.post(
+        "/Ligas",
+        json=datos_liga(club_id, ids_jugadores, comportamiento_id),
+        headers=headers_con_token(1),
+    )
+    assert respuesta.status_code == 201
+    with SessionLocal() as db:
+        liga = db.query(Liga).one()
+        liga.estado = "FINALIZADA" if con_campeon else "INICIADA"
+        liga.campeon_club_id = club_id if con_campeon else None
+        db.commit()
+
+    respuesta = cliente.get("/ligas", headers=headers_con_token())
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()[0]["campeon_club_id"] == (club_id if con_campeon else None)
+    assert respuesta.json()[0]["estado"] == ("FINALIZADA" if con_campeon else "INICIADA")
+
+
+def test_unirse_liga_emite_evento_websocket(cliente):
+    club_creador, ids_creador, comportamiento_id = (
+        preparar_club_con_seleccion(1)
+    )
+    club_invitado, ids_invitados, _ = preparar_club_con_seleccion(2)
+
+    liga_id = crear_liga(
+        cliente,
+        club_creador,
+        ids_creador,
+        comportamiento_id,
+    )
+
+    with patch(
+        "Src.ws.websocket_manager.websocket_manager.broadcast_a_liga",
+        new_callable=AsyncMock,
+    ) as broadcast_mock:
+        respuesta = cliente.put(
+            f"/Liga/{liga_id}/unirse",
+            json=datos_union(
+                club_invitado,
+                ids_invitados,
+                comportamiento_id,
+            ),
+            headers=headers_con_token(2),
+        )
+
+    assert respuesta.status_code == 200
+
+    broadcast_mock.assert_awaited_once_with(
+        liga_id,
+        {
+            "evento": "union",
+            "nuevo_club_id": club_invitado,
+            "nuevo_club_nombre": "Club 2",
+            "avatar": "club.png",
+        },
+    )

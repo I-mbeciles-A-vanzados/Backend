@@ -71,6 +71,7 @@ def test_formacion_inicial_de_titulares_es_triangular(es_creador, posiciones):
 def test_director_de_amistoso_recibe_duracion_y_callback_de_cierre():
     partido = SimpleNamespace(
         id=1,
+        tipo="AMISTOSO",
         club_creador_id=10,
         club_invitado_id=20,
     )
@@ -129,6 +130,8 @@ def test_director_de_amistoso_recibe_duracion_y_callback_de_cierre():
         ]
         actualizar_estado("FINALIZADO")
 
+    assert crear_director.call_args.kwargs["tipo_partido"] == "AMISTOSO"
+    assert crear_director.call_args.kwargs["liga_id"] is None
     assert crear_director.call_args.kwargs["total_ticks_partido"] == (
         TICKS_PARTIDO_AMISTOSO
     )

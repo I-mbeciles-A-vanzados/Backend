@@ -138,7 +138,7 @@ def actualizar_comportamiento(
             )
             .filter(
                 Club.id_usuario == usuario_id,
-                Partido.estado == "INICIADO",
+                Partido.estado.in_(["INICIADO", "JUGANDO"]),
             )
             .first()
         )

@@ -35,11 +35,20 @@ def _crear_datos_equipo(equipo) -> dict:
 
 def crear_mensaje_inicio_partido(estado: EstadoPartido) -> dict:
     equipo_izquierda, equipo_derecha = estado.equipos
-    return {
+
+    datos_tick = crear_mensaje_tick(estado)
+    datos_tick.pop("evento")
+
+    mensaje = {
         "evento": "inicio_partido",
+        "estado": "JUGANDO",
+        "tiempo_transcurrido": 0,
         "club_izquierda": _crear_datos_equipo(equipo_izquierda),
         "club_derecha": _crear_datos_equipo(equipo_derecha),
     }
+
+    mensaje.update(datos_tick)
+    return mensaje
 
 
 def crear_mensaje_tick(estado: EstadoPartido) -> dict:
@@ -56,6 +65,8 @@ def crear_mensaje_tick(estado: EstadoPartido) -> dict:
 
     return {
         "evento": "tick",
+        "tick_actual": estado.tick_actual,
+        "goles_por_club": {str(e.id_club): e.goles for e in estado.equipos},
         "Jugadores": jugadores,
         "pelota": tuple(estado.posicion_pelota),
     }
@@ -70,7 +81,9 @@ def crear_mensaje_gol(estado: EstadoPartido, id_club: int) -> dict:
     }
 
 
-def crear_mensaje_partido_finalizado(estado: EstadoPartido) -> dict:
+def crear_mensaje_partido_finalizado(
+    estado: EstadoPartido, *, tipo: str = "AMISTOSO", liga_id: int | None = None,
+) -> dict:
     equipo_1, equipo_2 = estado.equipos
 
     if equipo_1.goles == equipo_2.goles:
@@ -82,6 +95,8 @@ def crear_mensaje_partido_finalizado(estado: EstadoPartido) -> dict:
 
     return {
         "evento": "partido_finalizado",
+        "tipo": tipo,
+        "liga_id": liga_id,
         "resultado": resultado,
         "ganador": ganador.nombre_club if ganador is not None else None,
         "goles_club_izquierda": equipo_1.goles,

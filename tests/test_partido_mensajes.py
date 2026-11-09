@@ -81,6 +81,12 @@ def test_crear_mensaje_inicio_partido_serializa_clubes_y_jugadores():
 
     mensaje = crear_mensaje_inicio_partido(estado)
 
+    assert mensaje.pop("estado") == "JUGANDO"
+    assert mensaje.pop("tiempo_transcurrido") == 0
+    assert mensaje.pop("tick_actual") == 0
+    assert mensaje.pop("goles_por_club") == {"1": 0, "2": 0}
+    assert mensaje.pop("pelota") == (50, 25)
+    assert len(mensaje.pop("Jugadores")) == 12
     pacss_esperados = {
         jugador_id: {
             "power": 40 + jugador_id,
@@ -158,6 +164,8 @@ def test_crear_mensaje_partido_finalizado_serializa_ganador_y_goles():
 
     assert mensaje == {
         "evento": "partido_finalizado",
+        "tipo": "AMISTOSO",
+        "liga_id": None,
         "resultado": "victoria",
         "ganador": "Club 1",
         "goles_club_izquierda": 2,
@@ -175,6 +183,8 @@ def test_crear_mensaje_partido_finalizado_serializa_empate():
 
     assert crear_mensaje_partido_finalizado(estado) == {
         "evento": "partido_finalizado",
+        "tipo": "AMISTOSO",
+        "liga_id": None,
         "resultado": "empate",
         "ganador": None,
         "goles_club_izquierda": 0,
@@ -194,3 +204,14 @@ def test_mensaje_inicio_partido_nunca_tiene_nombre_ni_avatar_nulos():
         assert "avatar" in club, f"{lado} no tiene clave 'avatar'"
         assert club["nombre"], f"{lado} tiene nombre nulo o vacío"
         assert club["avatar"], f"{lado} tiene avatar nulo o vacío"
+
+def test_fin_partido_identifica_liga_y_conserva_resultado():
+    estado = EstadoPartido(crear_equipo(1, 0, True), crear_equipo(2, 10, False),
+                           Cancha.mediocampo, partido_id=1)
+    estado.sumar_gol(1)
+    mensaje = crear_mensaje_partido_finalizado(estado, tipo="LIGA", liga_id=7)
+    assert mensaje["tipo"] == "LIGA"
+    assert mensaje["liga_id"] == 7
+    assert mensaje["resultado"] == "victoria"
+    assert mensaje["goles_club_izquierda"] == 1
+    assert mensaje["goles_club_derecha"] == 0

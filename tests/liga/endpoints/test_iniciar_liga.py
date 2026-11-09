@@ -72,6 +72,10 @@ def avisos(monkeypatch):
     lobby = AsyncMock()
     listado = AsyncMock()
 
+    # Estos tests cubren el inicio y la generación del fixture.
+    # La ejecución completa tiene sus propias pruebas de integración.
+    monkeypatch.setattr(liga_services, "ejecutar_liga", AsyncMock())
+
     monkeypatch.setattr(
         liga_endpoints.websocket_manager,
         "broadcast_a_liga",
@@ -128,13 +132,32 @@ def test_iniciar_genera_fixture_automaticamente(
 
     lobby, listado = avisos
 
+    mensaje_esperado = {
+        "evento": "liga_iniciada",
+        "liga_id": liga_id,
+        "clasificacion": [
+            {
+                "posicion": numero,
+                "club_id": numero + 10,
+                "nombre": f"Club {numero}",
+                "avatar": None,
+                "puntos": 0,
+                "partidos_jugados": 0,
+                "victorias": 0,
+                "empates": 0,
+                "derrotas": 0,
+                "goles_a_favor": 0,
+                "goles_en_contra": 0,
+                "diferencia_gol": 0,
+            }
+            for numero in range(1, cantidad + 1)
+        ],
+    }
     lobby.assert_awaited_once_with(
         liga_id,
-        {"evento": "liga_iniciada"},
+        mensaje_esperado,
     )
-    listado.assert_awaited_once_with(
-        {"evento": "liga_iniciada", "liga_id": liga_id},
-    )
+    listado.assert_awaited_once_with(mensaje_esperado)
 
 
 @pytest.mark.parametrize(
@@ -237,8 +260,21 @@ def test_requiere_autenticacion(cliente, avisos):
 
 
 def test_fixture_se_programa_despues_de_guardar_inicio(avisos):
+    from Src.models.ligas import EstadisticasClub
+
     liga_id = preparar_liga()
     tareas = BackgroundTasks()
+    estado_al_notificar = []
+
+    async def capturar_estado(id_liga, mensaje):
+        with SessionLocal() as db:
+            estado_al_notificar.append({
+                "partidos": db.query(Partido).filter_by(liga_id=id_liga).count(),
+                "estadisticas": db.query(EstadisticasClub).filter_by(liga_id=id_liga).count(),
+                "clasificacion": mensaje["clasificacion"],
+            })
+
+    avisos[0].side_effect = capturar_estado
 
     with SessionLocal() as db:
         respuesta = asyncio.run(
@@ -259,6 +295,12 @@ def test_fixture_se_programa_despues_de_guardar_inicio(avisos):
         ).count() == 0
 
     asyncio.run(tareas())
+
+    assert len(estado_al_notificar) == 1
+    assert estado_al_notificar[0]["partidos"] == 0
+    assert estado_al_notificar[0]["estadisticas"] == 0
+    assert len(estado_al_notificar[0]["clasificacion"]) == 3
+    assert all(fila["puntos"] == 0 for fila in estado_al_notificar[0]["clasificacion"])
 
     with SessionLocal() as db:
         assert db.query(Partido).filter_by(
