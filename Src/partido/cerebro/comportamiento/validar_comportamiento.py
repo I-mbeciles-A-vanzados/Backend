@@ -120,21 +120,29 @@ _ESTRUCTURAS_IMPORT = {
 }
 
 
+
 def _construir_firma_funcion_usuario(def_nodo: ast.FunctionDef) -> Signature:
     params = []
     nodo_args = def_nodo.args
     num_defaults = len(nodo_args.defaults)
     argumentos_posicionales = nodo_args.posonlyargs + nodo_args.args
     first_default_idx = len(argumentos_posicionales) - num_defaults
+    default_nodes = nodo_args.defaults
 
     # Argumentos posicionales o por nombre
     for i, arg_node in enumerate(argumentos_posicionales):
-        default = Parameter.empty if i < first_default_idx else None
+        if i < first_default_idx:
+            default = Parameter.empty
+        else:
+            default_node = default_nodes[i - first_default_idx]
+            default = ast.literal_eval(default_node)
+
         kind = (
             Parameter.POSITIONAL_ONLY
             if i < len(nodo_args.posonlyargs)
             else Parameter.POSITIONAL_OR_KEYWORD
         )
+
         params.append(
             Parameter(arg_node.arg, kind, default=default)
         )
@@ -148,7 +156,12 @@ def _construir_firma_funcion_usuario(def_nodo: ast.FunctionDef) -> Signature:
     # Argumentos keyword-only
     for i, kw_node in enumerate(nodo_args.kwonlyargs):
         kw_default = nodo_args.kw_defaults[i]
-        default = Parameter.empty if kw_default is None else None
+        default = (
+            Parameter.empty
+            if kw_default is None
+            else ast.literal_eval(kw_default)
+        )
+
         params.append(
             Parameter(kw_node.arg, Parameter.KEYWORD_ONLY, default=default)
         )
