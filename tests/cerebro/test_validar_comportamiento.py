@@ -218,6 +218,48 @@ def test_acepta_funciones_auxiliares_antes_y_despues_de_comportamiento(validador
 
 
 @pytest.mark.parametrize(
+    "codigo",
+    [
+        (
+            "def velocidad():\n"
+            "    return 10\n"
+            "def comportamiento():\n"
+            "    velocidad = 40\n"
+            "    moverse_hacia('adelante', velocidad)\n"
+        ),
+        (
+            "def velocidad():\n"
+            "    return 10\n"
+            "def usar(velocidad):\n"
+            "    return velocidad\n"
+            "def comportamiento():\n"
+            "    moverse_hacia('adelante', usar(40))\n"
+        ),
+    ],
+    ids=["variable-local", "parametro"],
+)
+def test_acepta_variables_locales_con_nombre_de_helper(validador, codigo):
+    assert validador.validar_modulo(codigo) is None
+
+
+def test_no_confunde_el_ambito_de_dos_funciones(validador):
+    codigo = (
+        "def velocidad():\n"
+        "    return 10\n"
+        "def usar(velocidad):\n"
+        "    return velocidad\n"
+        "def comportamiento():\n"
+        "    moverse_hacia('adelante', velocidad)\n"
+    )
+
+    with pytest.raises(
+        ErrorValidacionComportamiento,
+        match="pasar funciones auxiliares como valores",
+    ):
+        validador.validar_modulo(codigo)
+
+
+@pytest.mark.parametrize(
     "cuerpo",
     [
         "aceptar(auxiliar)",

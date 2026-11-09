@@ -398,6 +398,9 @@ class _VisitanteComportamiento(ast.NodeVisitor):
         # Guarda el nombre de la función en la que el visitante está parado actualmente
         self.funcion_actual: str = ""
 
+        # Los nombres locales pueden coincidir con helpers sin ser referencias a ellos.
+        self.nombres_locales_actuales: Set[str] = set()
+
         # Grafo de llamadas: { "funcion_origen": { ("funcion_destino", linea_de_llamada), ... } }
         # Se utiliza luego para detectar si hay recursión o ciclos infinitos.
         self.grafo_llamadas: Dict[str, Set[Tuple[str, int]]] = {}
@@ -445,10 +448,33 @@ class _VisitanteComportamiento(ast.NodeVisitor):
                 f"(línea {nodo.lineno})"
             )
 
-        # Actualizamos la función actual para saber dónde estamos parados
+        # Reunir parámetros y asignaciones antes de visitar expresiones del cuerpo.
+        nombres_locales_anteriores = self.nombres_locales_actuales
+        self.nombres_locales_actuales = {
+            argumento.arg
+            for argumento in (
+                nodo.args.posonlyargs
+                + nodo.args.args
+                + nodo.args.kwonlyargs
+            )
+        }
+        pendientes = list(reversed(nodo.body))
+        while pendientes:
+            hijo = pendientes.pop()
+            if isinstance(hijo, ast.FunctionDef):
+                continue
+            if isinstance(hijo, ast.Name) and isinstance(hijo.ctx, ast.Store):
+                self.nombres_locales_actuales.add(hijo.id)
+            pendientes.extend(reversed(list(ast.iter_child_nodes(hijo))))
+
+        # Actualizamos la función y ámbito local que se están inspeccionando.
+        funcion_anterior = self.funcion_actual
         self.funcion_actual = nodo.name
-        self.generic_visit(nodo)
-        self.funcion_actual = funcion_anterior
+        try:
+            self.generic_visit(nodo)
+        finally:
+            self.funcion_actual = funcion_anterior
+            self.nombres_locales_actuales = nombres_locales_anteriores
 
     def visit_Name(self, nodo):
         """
@@ -457,9 +483,12 @@ class _VisitanteComportamiento(ast.NodeVisitor):
         La función auxiliar SOLO puede usarse para ser llamada directamente: `mi_auxiliar(...)`.
         """
         # Verificamos si este identificador corresponde a una función creada por el usuario
-        if nodo.id in self.funciones_usuario:
-            # Si se está leyendo el nombre (ast.Load) y NO es el nodo func de una llamada activa:
-            if isinstance(nodo.ctx, ast.Load) and id(nodo) not in self.llamadas_directas_activas:
+        if (
+            isinstance(nodo.ctx, ast.Load)
+            and id(nodo) not in self.llamadas_directas_activas
+            and nodo.id not in self.nombres_locales_actuales
+        ):
+            if nodo.id in self.funciones_usuario:
                 self.errores.append(
                     f"No se permite crear alias ni pasar funciones auxiliares como valores (línea {nodo.lineno})"
                 )
