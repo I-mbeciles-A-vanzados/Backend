@@ -18,7 +18,7 @@ Colaboradores:
 """
 
 import asyncio
-from typing import Mapping
+from typing import Callable, Mapping
 
 from ..engine.motor_de_juego import Gol, MotorDeJuego
 from ..cerebro.percepcion import constantes_de, percepcion_de
@@ -58,6 +58,7 @@ class DirectorDelPartido:
         total_ticks_partido: int,
         posicion_pelota_saque,
         posiciones_jugadores_saque: Mapping[int, object],
+        al_finalizar: Callable[[], None] | None = None,
     ):
         """
         posicion_pelota_saque:
@@ -109,6 +110,7 @@ class DirectorDelPartido:
         self._total_ticks_partido = total_ticks_partido
         self._saque_pelota = posicion_pelota_saque
         self._saque_jugadores = dict(posiciones_jugadores_saque)
+        self._al_finalizar = al_finalizar
 
         # Cada club tiene como máximo una sustitución pendiente.
         # El valor es (id_titular, id_suplente) o None.
@@ -202,6 +204,9 @@ class DirectorDelPartido:
             mensaje_finalizacion = (
                 crear_mensaje_partido_finalizado(self._estado)
             )
+
+            if self._al_finalizar is not None:
+                self._al_finalizar()
 
             await websocket_manager.broadcast_a_partido(
                 self._estado.partido_id,

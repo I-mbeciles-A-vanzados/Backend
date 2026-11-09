@@ -2,6 +2,7 @@ from sqlalchemy import update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from ..config.bd import SessionLocal
 from ..models.club import Club
 from ..models.comportamiento import Comportamiento
 from ..models.jugador import Jugador
@@ -556,4 +557,25 @@ def _crear_director(
         total_ticks_partido=600,
         posicion_pelota_saque=Cancha.mediocampo,
         posiciones_jugadores_saque=posiciones_saque,
+        al_finalizar=lambda: _marcar_partido_finalizado(partido.id),
     )
+
+
+def _marcar_partido_finalizado(partido_id: int) -> None:
+    """Persiste el fin del partido desde una sesión independiente."""
+    db = SessionLocal()
+    try:
+        db.execute(
+            update(Partido)
+            .where(
+                Partido.id == partido_id,
+                Partido.estado == "INICIADO",
+            )
+            .values(estado="FINALIZADO")
+        )
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+    finally:
+        db.close()
