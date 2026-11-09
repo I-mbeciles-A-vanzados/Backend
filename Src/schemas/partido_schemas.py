@@ -1,5 +1,7 @@
 from pydantic import BaseModel, ConfigDict, Field
 
+from .club_schemas import ClubDisponible
+
 
 class JugadorSeleccionRequest(BaseModel):
     id_jugador: int
@@ -27,6 +29,19 @@ class AmistosoResponse(BaseModel):
     estado: str
     club_creador_id: int
     club_invitado_id: int
+
+
+class AmistosoPendienteResponse(BaseModel):
+    amistoso_id: int
+    tipo: str
+    estado: str
+    club_creador: ClubDisponible
+    club_invitado: ClubDisponible
+
+
+class AmistososPendientesResponse(BaseModel):
+    enviadas: list[AmistosoPendienteResponse]
+    recibidas: list[AmistosoPendienteResponse]
 
 
 class SolicitarCambioRequest(BaseModel):
