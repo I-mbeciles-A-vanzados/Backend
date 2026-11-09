@@ -7,6 +7,13 @@ def _crear_datos_jugador(jugador) -> dict:
         "seleccion_partido_id": jugador.seleccion_partido_id,
         "dorsal": jugador.dorsal,
         "nombre": jugador.nombre_jugador,
+        "pacss": {
+            "power": jugador.pacss.power,
+            "agility": jugador.pacss.agility,
+            "control": jugador.pacss.control,
+            "speed": jugador.pacss.speed,
+            "strength": jugador.pacss.strength,
+        },
     }
 
     if jugador.id_comportamiento is not None:

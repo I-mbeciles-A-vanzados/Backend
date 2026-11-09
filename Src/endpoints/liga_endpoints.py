@@ -181,6 +181,13 @@ async def abandonar_liga_endpoint(liga_id: int, club_id: int, usuario_id: int = 
     except DatosLigaInvalidosError as error:
         raise HTTPException(status_code=400, detail=str(error))
 
+    mensaje = {
+        "evento": "club_abandono",
+        "club_abandono_id": club_id,
+    }
+
+    await websocket_manager.broadcast_a_liga(liga_id, mensaje)
+
     return {'message': 'Abandonaste la liga exitosamente'}
 
 @router.put('/liga/{liga_id}/{club_id}/alineacion', status_code=204)
