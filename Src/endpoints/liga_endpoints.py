@@ -34,6 +34,7 @@ from ..services.liga_services import (
     crear_liga,
     unirse_liga,
     obtener_todas_las_ligas,
+    obtener_ids_ligas_inscritas,
     abandonar_liga,
     cambiar_alineacion,
     obtener_clubes_de_liga,
@@ -103,6 +104,8 @@ async def unirse_liga_endpoint(liga_id: int,datos: UnirseLigaRequest,usuario_id:
     except (DatosLigaInvalidosError, SeleccionInvalidaError) as error:
         raise HTTPException(status_code=422, detail=str(error))
 
+    await notificar_inscripcion_liga_actualizada(datos.club_id, liga_id)
+
     club = db.get(Club, datos.club_id)
     if club:
         await websocket_manager.broadcast_a_liga(
@@ -119,9 +122,21 @@ async def unirse_liga_endpoint(liga_id: int,datos: UnirseLigaRequest,usuario_id:
     return Response(status_code=200)
 
 
-@router.get('/ligas', status_code=200, response_model=list[LigaResponse])
-async def obtener_ligas_disponibles(usuario_id: int = Depends(obtener_id_usuario_actual), db: Session = Depends(get_db)):
+@router.get('/club/{club_id}/ligas', status_code=200, response_model=list[LigaResponse])
+async def obtener_ligas_disponibles(
+    club_id: int,
+    usuario_id: int = Depends(obtener_id_usuario_actual),
+    db: Session = Depends(get_db),
+):
+    club = db.get(Club, club_id)
+    if club is None or club.id_usuario != usuario_id:
+        raise HTTPException(
+            status_code=403,
+            detail="El club no existe o no pertenece al usuario autenticado",
+        )
+
     ligas = obtener_todas_las_ligas(db)
+    ligas_inscritas = obtener_ids_ligas_inscritas(club_id, db)
     return [
         {
             "liga_id": liga.id,
@@ -134,6 +149,7 @@ async def obtener_ligas_disponibles(usuario_id: int = Depends(obtener_id_usuario
             "creador_id": liga.creador_club_id,
             "estado": liga.estado,
             "campeon_club_id": liga.campeon_club_id,
+            "participa": liga.id in ligas_inscritas,
         }
         for liga in ligas
     ]
@@ -181,6 +197,8 @@ async def abandonar_liga_endpoint(liga_id: int, club_id: int, usuario_id: int = 
     except DatosLigaInvalidosError as error:
         raise HTTPException(status_code=400, detail=str(error))
 
+    await notificar_inscripcion_liga_actualizada(club_id, liga_id)
+
     mensaje = {
         "evento": "club_abandono",
         "club_abandono_id": club_id,
@@ -189,6 +207,20 @@ async def abandonar_liga_endpoint(liga_id: int, club_id: int, usuario_id: int = 
     await websocket_manager.broadcast_a_liga(liga_id, mensaje)
 
     return {'message': 'Abandonaste la liga exitosamente'}
+
+
+async def notificar_inscripcion_liga_actualizada(club_id: int, liga_id: int) -> None:
+    try:
+        await websocket_manager.broadcast_a_club(
+            club_id,
+            {"event": "inscripcion_liga_actualizada", "liga_id": liga_id},
+        )
+    except Exception:
+        logger.exception(
+            "No se pudo notificar al club %s el cambio de inscripción en la liga %s",
+            club_id,
+            liga_id,
+        )
 
 @router.put('/liga/{liga_id}/{club_id}/alineacion', status_code=204)
 async def cambiar_alineacion_endpoint(
