@@ -1,5 +1,5 @@
 import asyncio
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -7,6 +7,7 @@ from Src.partido.cerebro.contexto_ejecucion import Intencion
 from Src.partido.direccion.director_del_partido import DirectorDelPartido
 from Src.partido.engine.motor_de_juego import Gol
 from Src.partido.partidos_activos import obtener
+from Src.services import partido_service
 from Src.ws.websocket_manager import websocket_manager
 
 
@@ -102,6 +103,53 @@ def test_jugar_espera_y_envia_todos_los_eventos_del_partido(
 
     assert estado_partido.goles_de(1) == 1
     assert estado_partido.tick_actual == 1
+
+
+def test_jugar_persiste_finalizacion_antes_de_limpiar_partido_activo(
+    estado_partido,
+    monkeypatch,
+):
+    enviar = AsyncMock()
+    monkeypatch.setattr(
+        websocket_manager,
+        "broadcast_a_partido",
+        enviar,
+    )
+    finalizar = MagicMock()
+    director = DirectorDelPartido(
+        estado=estado_partido,
+        cerebro=CerebroQuieto(),
+        motor=MotorDeEventos(),
+        total_ticks_partido=0,
+        posicion_pelota_saque=estado_partido.posicion_pelota,
+        posiciones_jugadores_saque={
+            jugador.id_jugador: jugador.posicion_tick
+            for equipo in estado_partido.equipos
+            for jugador in equipo.titulares
+        },
+        al_finalizar=finalizar,
+    )
+
+    asyncio.run(director.jugar())
+
+    finalizar.assert_called_once_with()
+    assert obtener(estado_partido.partido_id) is None
+    assert [
+        llamada.args[1]["evento"]
+        for llamada in enviar.await_args_list
+    ] == ["inicio_partido", "partido_finalizado"]
+
+
+def test_marcar_partido_finalizado_persiste_estado_terminal(monkeypatch):
+    db = MagicMock()
+    monkeypatch.setattr(partido_service, "SessionLocal", lambda: db)
+
+    partido_service._marcar_partido_finalizado(42)
+
+    actualizacion = db.execute.call_args.args[0]
+    assert actualizacion.compile().params["estado"] == "FINALIZADO"
+    db.commit.assert_called_once_with()
+    db.close.assert_called_once_with()
 
 
 def test_ejecutar_tick_decide_por_titular_y_publica_sin_gol(
