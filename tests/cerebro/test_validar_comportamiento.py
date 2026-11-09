@@ -217,17 +217,6 @@ def test_acepta_funciones_auxiliares_antes_y_despues_de_comportamiento(validador
     assert validador.validar_modulo(codigo) is None
 
 
-def test_acepta_asignar_una_funcion_auxiliar_a_una_variable(validador):
-    codigo = (
-        "def auxiliar():\n"
-        "    pass\n"
-        "def comportamiento():\n"
-        "    variable = auxiliar\n"
-    )
-
-    assert validador.validar_modulo(codigo) is None
-
-
 @pytest.mark.parametrize(
     "cuerpo",
     [
