@@ -5,6 +5,7 @@ from ..config.bd import SessionLocal
 from ..models.ligas import EstadisticasClub
 from ..ws.websocket_manager import websocket_manager
 from .partido_service import preparar_partido_liga
+from ..partido.direccion.director_del_partido import DURACION_TICK_SEGUNDOS
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func, select, update
@@ -17,6 +18,9 @@ from ..models.ligas import ClubesEnLiga, EstadoLiga, Liga, SeleccionLiga
 from ..schemas.liga_schemas import CrearLigaRequest, UnirseLigaRequest, SeleccionClubRequest
 
 logger = logging.getLogger(__name__)
+
+DURACION_PAUSA_ENTRE_FECHAS_SEGUNDOS = 10
+
 class DatosLigaInvalidosError(Exception):
     pass
 
@@ -96,8 +100,8 @@ def _validar_datos_liga(datos: CrearLigaRequest) -> None:
     if not datos.nombre_liga or not datos.nombre_liga.strip():
         raise DatosLigaInvalidosError("El nombre de la liga es obligatorio")
 
-    if datos.duracion_partido <= 0:
-        raise DatosLigaInvalidosError("La duración del partido debe ser mayor a 0")
+    if not 1 <= datos.duracion_partido <= 10:
+        raise DatosLigaInvalidosError("La duración del partido debe estar entre 1 y 10 minutos")
 
     if datos.min_equipos < 3:
         raise DatosLigaInvalidosError("El mínimo de equipos debe ser al menos 3")
@@ -803,6 +807,13 @@ async def _notificar_torneo(liga_id: int, mensaje: dict) -> None:
             )
 
 
+def _duracion_liga_en_ticks(minutos: int) -> int:
+    """Convierte los minutos de juego de la liga; las pausas se suman aparte."""
+    if not 1 <= minutos <= 10:
+        raise DatosLigaInvalidosError("La duración del partido debe estar entre 1 y 10 minutos")
+    return round(minutos * 60 / DURACION_TICK_SEGUNDOS)
+
+
 def _preparar_siguiente_fecha(liga_id: int) -> dict:
     with SessionLocal() as db:
         try:
@@ -950,7 +961,7 @@ def _preparar_siguiente_fecha(liga_id: int) -> dict:
                 director = preparar_partido_liga(
                     partido,
                     db,
-                    liga.duracion_partido,
+                    _duracion_liga_en_ticks(liga.duracion_partido),
                 )
                 directores.append(director)
 
@@ -1032,6 +1043,8 @@ async def _ejecutar_partido_liga(
         }
         numero_fecha = partido.numero_fecha
         clasificacion = _obtener_clasificacion(db, liga_id)
+
+    websocket_manager.eliminar_inicio_partido_liga(partido_id)
 
     await _notificar_torneo(
         liga_id,
@@ -1124,6 +1137,19 @@ async def ejecutar_liga(liga_id: int) -> None:
                         error,
                     )
                 return
+
+            # La siguiente fecha sigue pendiente durante toda la pausa.
+            # Sin partidos pendientes, el cierre de la liga es inmediato.
+            with SessionLocal() as db:
+                hay_siguiente_fecha = (
+                    db.query(Partido.id)
+                    .filter_by(liga_id=liga_id, estado="PENDIENTE")
+                    .first()
+                    is not None
+                )
+
+            if hay_siguiente_fecha:
+                await asyncio.sleep(DURACION_PAUSA_ENTRE_FECHAS_SEGUNDOS)
 
     except Exception:
         logger.exception(

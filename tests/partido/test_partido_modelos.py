@@ -130,6 +130,7 @@ def test_estado_consulta_y_actualiza_el_partido():
     estado = EstadoPartido(equipo_1, equipo_2, Cancha.mediocampo, partido_id=42)
 
     assert estado.posicion_pelota == Cancha.mediocampo
+    assert estado.movimiento_pelota == (0, 0, 0)
     assert estado.partido_id == 42
     assert estado.tick_actual == 0
     assert estado.equipo(1) is equipo_1
@@ -138,8 +139,8 @@ def test_estado_consulta_y_actualiza_el_partido():
     assert estado.jugador(11) is equipo_2.jugador(11)
 
     estado.mover_pelota((40, 25))
-    estado.mover_jugador(1, (5, 5))
     estado.fijar_movimiento_pelota(1, 0, 3)
+    estado.mover_jugador(1, (5, 5))
     estado.avanzar_tick()
     estado.sumar_gol(2)
 

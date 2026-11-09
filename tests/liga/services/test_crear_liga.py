@@ -36,7 +36,7 @@ from Src.services.liga_services import (
 def crear_datos_liga():
 	return CrearLigaRequest(
 		nombre_liga=" Liga Apertura ",
-		duracion_partido=90,
+		duracion_partido=5,
 		min_equipos=3,
 		max_equipos=8,
 		privada=False,
@@ -211,7 +211,8 @@ def test_crear_liga_guarda_liga_y_seleccion_correctamente():
 	("campo", "valor", "mensaje"),
 	[
 		("nombre_liga", "   ", "El nombre de la liga es obligatorio"),
-		("duracion_partido", 0, "La duración del partido debe ser mayor a 0"),
+		("duracion_partido", 0, "La duración del partido debe estar entre 1 y 10 minutos"),
+		("duracion_partido", 11, "La duración del partido debe estar entre 1 y 10 minutos"),
 		("min_equipos", 2, "El mínimo de equipos debe ser al menos 3"),
 		("max_equipos", 2, "El máximo de equipos debe ser mayor o igual al mínimo"),
 	],

@@ -133,6 +133,7 @@ async def obtener_ligas_disponibles(usuario_id: int = Depends(obtener_id_usuario
             "contrasena": liga.contrasena,
             "creador_id": liga.creador_club_id,
             "estado": liga.estado,
+            "campeon_club_id": liga.campeon_club_id,
         }
         for liga in ligas
     ]
@@ -179,6 +180,13 @@ async def abandonar_liga_endpoint(liga_id: int, club_id: int, usuario_id: int = 
         raise HTTPException(status_code=409, detail=str(error))
     except DatosLigaInvalidosError as error:
         raise HTTPException(status_code=400, detail=str(error))
+
+    mensaje = {
+        "evento": "club_abandono",
+        "club_abandono_id": club_id,
+    }
+
+    await websocket_manager.broadcast_a_liga(liga_id, mensaje)
 
     return {'message': 'Abandonaste la liga exitosamente'}
 

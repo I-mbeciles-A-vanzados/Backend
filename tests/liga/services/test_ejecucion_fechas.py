@@ -33,6 +33,7 @@ def torneo(tmp_path, monkeypatch):
     Base.metadata.create_all(engine)
     sesiones = sessionmaker(bind=engine, autoflush=False)
     monkeypatch.setattr(liga_services, "SessionLocal", sesiones)
+    monkeypatch.setattr(liga_services, "DURACION_PAUSA_ENTRE_FECHAS_SEGUNDOS", 0)
     monkeypatch.setattr(partido_service, "SessionLocal", sesiones)
     monkeypatch.setattr(
         partido_service, "cargar_comportamiento",
@@ -257,3 +258,62 @@ def test_inicio_fecha_no_se_envia_globalmente(monkeypatch):
     asyncio.run(liga_services._notificar_torneo(1, {"event": "inicio_fecha"}))
 
     globales.assert_not_awaited()
+
+
+@pytest.mark.parametrize("minutos,ticks", [(1, 600), (5, 3000), (10, 6000)])
+def test_duracion_liga_convierte_minutos_a_ticks(minutos, ticks):
+    assert liga_services._duracion_liga_en_ticks(minutos) == ticks
+
+
+@pytest.mark.parametrize("minutos", [0, -1, 11])
+def test_duracion_liga_rechaza_fuera_de_rango(minutos):
+    with pytest.raises(liga_services.DatosLigaInvalidosError):
+        liga_services._duracion_liga_en_ticks(minutos)
+
+
+def test_partidos_de_fecha_usan_los_minutos_configurados(torneo):
+    sesiones, _ = torneo
+    liga_id = crear_liga(sesiones)
+    with sesiones() as db:
+        db.get(Liga, liga_id).duracion_partido = 2
+        db.commit()
+
+    paso = liga_services._preparar_siguiente_fecha(liga_id)
+
+    assert paso["directores"]
+    assert all(director._total_ticks_partido == 1200 for director in paso["directores"])
+    assert all(director._tipo_partido == "LIGA" for director in paso["directores"])
+    assert all(director._liga_id == liga_id for director in paso["directores"])
+
+
+@pytest.mark.parametrize("cantidad", [3, 4])
+def test_pausa_diez_segundos_solo_entre_fechas(torneo, monkeypatch, cantidad):
+    sesiones, avisos = torneo
+    liga_id = crear_liga(sesiones, cantidad)
+    monkeypatch.setattr(liga_services, "DURACION_PAUSA_ENTRE_FECHAS_SEGUNDOS", 10)
+    dormir_original = asyncio.sleep
+    pausas = []
+
+    async def dormir(segundos):
+        if segundos == 10:
+            with sesiones() as db:
+                partidos = db.query(Partido).filter_by(liga_id=liga_id).all()
+                pausas.append({
+                    "finalizadas": sorted({p.numero_fecha for p in partidos if p.estado == "FINALIZADO"}),
+                    "pendientes": sorted({p.numero_fecha for p in partidos if p.estado == "PENDIENTE"}),
+                    "jugando": [p.id for p in partidos if p.estado == "JUGANDO"],
+                    "avisos_inicio": len(mensajes(avisos, "inicio_fecha")),
+                    "estado_liga": db.get(Liga, liga_id).estado,
+                })
+        await dormir_original(0)
+
+    monkeypatch.setattr(liga_services.asyncio, "sleep", dormir)
+    asyncio.run(liga_services.ejecutar_liga(liga_id))
+
+    assert pausas == [
+        {"finalizadas": [1], "pendientes": [2, 3], "jugando": [],
+         "avisos_inicio": 1, "estado_liga": "INICIADA"},
+        {"finalizadas": [1, 2], "pendientes": [3], "jugando": [],
+         "avisos_inicio": 2, "estado_liga": "INICIADA"},
+    ]
+    assert len(mensajes(avisos, "liga_finalizada")) == 1

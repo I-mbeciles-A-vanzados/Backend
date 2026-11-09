@@ -8,15 +8,21 @@ class WebSocketManager:
     def __init__(self):
         self.active_connections: dict[int, list[WebSocket]] = {}
         self.liga_connections: dict[int, list[WebSocket]] = {}
+        self.clasificaciones_liga: dict[int, dict] = {}
         self.partido_connections: dict[int, list[WebSocket]] = {}
         self.active_user_connections: dict[int, list[WebSocket]] = {}
         self.inicios_partido: dict[int, dict] = {}
+        self.inicios_partido_liga: dict[int, dict] = {}
         self.finales_partido: OrderedDict[int, dict] = OrderedDict()
         self.max_partidos_finalizados = 100
 
     async def conectar(self, club_id: int, websocket: WebSocket) -> None:
         await websocket.accept()
         self.active_connections.setdefault(club_id, []).append(websocket)
+        for mensaje in list(self.inicios_partido_liga.values()):
+            clubes = (mensaje["club_creador"]["club_id"], mensaje["club_invitado"]["club_id"])
+            if club_id in clubes:
+                await websocket.send_json(deepcopy(mensaje))
 
     def desconectar(self, club_id: int, websocket: WebSocket) -> None:
         conexiones = self.active_connections.get(club_id)
@@ -30,6 +36,9 @@ class WebSocketManager:
     async def conectar_a_liga(self, liga_id: int, websocket: WebSocket) -> None:
         await websocket.accept()
         self.liga_connections.setdefault(liga_id, []).append(websocket)
+        clasificacion = self.clasificaciones_liga.get(liga_id)
+        if clasificacion is not None:
+            await websocket.send_json(deepcopy(clasificacion))
 
     def desconectar_de_liga(self, liga_id: int, websocket: WebSocket) -> None:
         conexiones = self.liga_connections.get(liga_id)
@@ -41,6 +50,9 @@ class WebSocketManager:
             del self.liga_connections[liga_id]
 
     async def broadcast_a_liga(self, liga_id: int, mensaje: dict) -> None:
+        if "clasificacion" in mensaje:
+            # conservar el ultimo mensaje completo, aunque no haya conectados
+            self.clasificaciones_liga[liga_id] = deepcopy(mensaje)
         for websocket in list(self.liga_connections.get(liga_id, [])):
             await websocket.send_json(mensaje)
 
@@ -49,7 +61,13 @@ class WebSocketManager:
             for websocket in list(conexiones):
                 await websocket.send_json(mensaje)
 
+    def eliminar_inicio_partido_liga(self, partido_id: int) -> None:
+        self.inicios_partido_liga.pop(partido_id, None)
+
     async def broadcast_a_club(self, club_id: int, mensaje: dict) -> None:
+        if mensaje.get("event") == "partido_liga_iniciado":
+            # Guardar antes del envío, incluso si no hay conexiones o falla una.
+            self.inicios_partido_liga[mensaje["partido_id"]] = deepcopy(mensaje)
         for websocket in list(self.active_connections.get(club_id, [])):
             await websocket.send_json(mensaje)
 
@@ -100,9 +118,11 @@ class WebSocketManager:
                 if campo in mensaje:
                     inicio[campo] = deepcopy(mensaje[campo])
             inicio["estado"] = "JUGANDO"
+            inicio.pop("cambios_entretiempo", None)
         elif evento == "entretiempo" and partido_id in self.inicios_partido:
             inicio = self.inicios_partido[partido_id]
             inicio["estado"] = "ENTRETIEMPO"
+            inicio["cambios_entretiempo"] = deepcopy(mensaje.get("cambios", []))
             for cambio in mensaje.get("cambios", []):
                 for lado in ("club_izquierda", "club_derecha"):
                     equipo = inicio.get(lado, {})
@@ -116,10 +136,12 @@ class WebSocketManager:
                         equipo["titulares"].append(entra)
                         equipo["suplentes"].append(sale)
         elif evento == "partido_finalizado":
+            self.eliminar_inicio_partido_liga(partido_id)
             self.finales_partido[partido_id] = deepcopy(mensaje)
             self.finales_partido.move_to_end(partido_id)
             if partido_id in self.inicios_partido:
                 self.inicios_partido[partido_id]["estado"] = "FINALIZADO"
+                self.inicios_partido[partido_id].pop("cambios_entretiempo", None)
             while len(self.finales_partido) > self.max_partidos_finalizados:
                 antiguo, _ = self.finales_partido.popitem(last=False)
                 self.inicios_partido.pop(antiguo, None)
