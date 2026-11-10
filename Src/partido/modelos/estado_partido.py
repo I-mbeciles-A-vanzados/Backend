@@ -33,8 +33,8 @@ class EstadoPartido:
         self._partido_id = partido_id
         self._equipos = (equipo_1, equipo_2)
         self._posicion_pelota = pelota
+        self._movimiento_pelota = (0, 0, 0)
         self._tick_actual = 0
-        self._movimiento_pelota = (0, 0, 0)  # (dx, dy, celdas por tick); 0 = quieta
 
     @property
     def partido_id(self) -> int:
@@ -90,13 +90,16 @@ class EstadoPartido:
 
         self._posicion_pelota = validar_posicion(nueva_posicion)
 
+    def fijar_movimiento_pelota(self, dx: int, dy: int, pasos: int) -> None:
+        if any(type(valor) is not int for valor in (dx, dy, pasos)) or pasos < 0:
+            raise ValueError(
+                "el movimiento de la pelota debe contener enteros y pasos no negativos"
+            )
+        self._movimiento_pelota = (dx, dy, pasos)
+
     def mover_jugador(self, id_jugador: int, nueva_posicion) -> None:
 
         self.jugador(id_jugador).mover_a(nueva_posicion)
-
-    def fijar_movimiento_pelota(self, dx: int, dy: int, velocidad: int) -> None:
-
-        self._movimiento_pelota = (dx, dy, velocidad) if velocidad > 0 else (0, 0, 0)
 
     def sumar_gol(self, id_club: int) -> None:
 
@@ -114,7 +117,6 @@ class EstadoPartido:
             destinos.append((self.jugador(id_jugador), validar_posicion(posicion)))
 
         self._posicion_pelota = pelota
-        self._movimiento_pelota = (0, 0, 0)  # un saque deja la pelota quieta
         for jugador, posicion in destinos:
             jugador.mover_a(posicion)
 

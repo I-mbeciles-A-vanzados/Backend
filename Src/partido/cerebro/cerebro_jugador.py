@@ -1,28 +1,43 @@
-from typing import List, Mapping
-
-from .comportamiento.comportamiento_cargado import ComportamientoCargado
-from .contexto_ejecucion import (
+from Src.partido.cerebro.contexto_ejecucion import (
     ContextoDeEjecucion,
-    Intencion,
     INTENCION_POR_DEFECTO,
 )
-from .comportamiento.errores_de_comportamiento import ErrorDeEjecucionDeComportamiento
 
-# Devuelve una intención para un jugador y un tick.
+from ..modelos.jugador_en_partido import JugadorEnPartido
+
+from .comportamiento.errores_de_comportamiento import (
+    ErrorDeEjecucionDeComportamiento,
+)
+
+
 class CerebroLocal:
 
-    def __init__(self, asignaciones: Mapping[int, ComportamientoCargado]):
-        self._asignaciones = asignaciones
-        self.incidentes: List[ErrorDeEjecucionDeComportamiento] = []
+    def __init__(self):
+        self.incidentes = []
 
-    def decidir(self, id_jugador: int, percepcion: Mapping, constantes: Mapping) -> Intencion:
-        comportamiento = self._asignaciones.get(id_jugador) # busca el comportamiento asignado al jugador
-        if comportamiento is None:
-            raise ValueError(f"El jugador {id_jugador} no tiene comportamiento asignado")
+    def decidir(
+        self,
+        jugador: JugadorEnPartido,
+        percepcion: dict,
+        constantes: dict,
+    ):
 
-        contexto = ContextoDeEjecucion(percepcion, constantes) # contexto nuevo para este jugador y tick
         try:
-            return comportamiento.ejecutar(contexto) # ejecuta el comportamiento
+            comportamiento = jugador.comportamiento_cargado
+
+            contexto = ContextoDeEjecucion(
+                percepcion,
+                constantes,
+            )
+
+            return comportamiento.ejecutar(contexto)
+
         except ErrorDeEjecucionDeComportamiento as error:
-            self.incidentes.append(error)
+
+            self.incidentes.append({
+                "id_jugador": jugador.id_jugador,
+                "id_comportamiento": jugador.id_comportamiento,
+                "error": str(error),
+            })
+
             return INTENCION_POR_DEFECTO
